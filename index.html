@@ -99,7 +99,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;",
 const norm = s => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 /* ---------- Map ---------- */
-const map = L.map("map", {zoomControl: false, attributionControl: true, renderer: L.svg({padding: 0.4})}).setView(DEFAULT, 12);
+const map = L.map("map", {zoomControl: false, attributionControl: true, renderer: L.canvas({padding: 0.3, tolerance: 6})}).setView(DEFAULT, 12);
 // A tile layer that also requests an extra ring of tiles beyond the screen edge
 const PaddedTiles = L.TileLayer.extend({
   _getTiledPixelBounds(center) {
