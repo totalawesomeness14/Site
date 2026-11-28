@@ -17,6 +17,10 @@ jobs:
         run: |
           mkdir -p data
           CKAN="https://ckan0.cf.opendata.inter.prod-toronto.ca/api/3/action"
+          # keep only the columns the page uses, and drop the map shapes (the page gets locations from the City's map layer)
+          trim() {
+            python3 -c 'import json,sys;K=["ASSET_ID","AssetID","AssetName","ALTERNATIVE_NAME","Status","Reason","Comments","PostedDate"];d=json.load(open("cand.json"));json.dump({"features":[{"properties":{k:p[k] for k in K if p.get(k) not in (None,"None","")}} for p in [(f.get("properties") or {}) for f in d["features"]]]},open("data/"+sys.argv[1]+".geojson","w"),separators=(",",":"))' "$1"
+          }
           # grab <output name> <required property or ""> <dataset slug>
           grab() {
             out=$1; need=$2; slug=$3
@@ -28,7 +32,7 @@ jobs:
               [ -n "$url" ] || continue
               curl -fsSL "$url" -o cand.json || continue
               if jq -e --arg need "$need" '(.features | length) > 0 and ($need == "" or ([.features[].properties | has($need)] | any))' cand.json > /dev/null; then
-                mv cand.json "data/$out.geojson"; echo "Saved $out from $url"; return 0
+                trim "$out"; echo "Saved $out from $url"; return 0
               fi
               echo "Skipped $url (no features or no $need column)"
             done < urls.txt
