@@ -218,7 +218,16 @@ async function portalRows(src) {
   const errs = [];
   const hasStatus = fs => fs.some(x => x.properties && x.properties.Status != null && x.properties.Status !== "");
   const keysOf = fs => Object.keys((fs[0] || {}).properties || {}).slice(0, 10).join(",");
-  // 1) straight from the Open Data portal, trying every GeoJSON file, then the data table
+  // 1) the copy kept on this site (small, same origin, refreshed from the portal by the GitHub workflow)
+  try {
+    const r = await fetch(src.file + "?_=" + Math.floor(Date.now() / 300000));
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const modified = r.headers.get("last-modified");
+    const fs = (await r.json()).features || [];
+    if (!hasStatus(fs)) throw new Error("no Status column (columns: " + keysOf(fs) + ")");
+    return {features: fs, via: "copy", modified: modified ? new Date(modified).toLocaleString("en-CA", {timeZone: "America/Toronto"}) : ""};
+  } catch (e) { errs.push("site copy: " + (e.message || e)); }
+  // 2) straight from the Open Data portal, trying every GeoJSON file, then the data table
   for (const slug of src.slugs) {
     try {
       const meta = await (await fetch(CKAN + slug)).json();
@@ -242,25 +251,23 @@ async function portalRows(src) {
       }
     } catch (e) { errs.push(slug + ": " + (e.message || e)); }
   }
-  // 2) copy kept on this site, refreshed from the portal by the GitHub workflow
-  try {
-    const r = await fetch(src.file + "?_=" + Date.now());
-    if (!r.ok) throw new Error("HTTP " + r.status);
-    const modified = r.headers.get("last-modified");
-    const fs = (await r.json()).features || [];
-    if (!hasStatus(fs)) throw new Error("no Status column (columns: " + keysOf(fs) + ")");
-    return {features: fs, via: "copy", modified: modified ? new Date(modified).toLocaleString("en-CA", {timeZone: "America/Toronto"}) : ""};
-  } catch (e) { errs.push("site copy: " + (e.message || e)); }
   throw new Error(errs.join(" | "));
 }
-async function mergeLive() {
+
+// Start downloading the status files straight away (in parallel with the map data)
+function fetchStatuses() {
+  return Promise.all(STATUS_SOURCES.map(src => portalRows(src).then(res => ({src, res}), err => ({src, err}))));
+}
+// Attach the statuses to the places (no drawing here: the caller draws once afterwards)
+function applyStatuses(results) {
   const notes = [];
   S.unmatched = []; S.feedRows = [];
   const clean = v => (v == null || String(v).trim().toLowerCase() === "none") ? "" : String(v).trim();
-  for (const src of STATUS_SOURCES) {
-    const pool = S.items.filter(f => f.kind === src.kind);
+  for (const {src, res, err} of results) {
     try {
-      const {features, via, modified} = await portalRows(src);
+      if (err) throw err;
+      const {features, via, modified} = res;
+      const pool = S.items.filter(f => f.kind === src.kind);
       const rows = features.map(x => x.properties || {}).filter(p => p.Status != null && p.Status !== "");
       if (!rows.length) throw new Error("no Status column");
       S.feedRows.push(...rows.map(e => ({feed: src.kind, ...e})));
@@ -283,12 +290,20 @@ async function mergeLive() {
       notes.push(src.kind + ": no status data (" + (e.message || e) + ")");
     }
   }
+  STATE_VER++;                              // forget cached open/closed answers
   sourceNote += " Status — " + notes.join("; ") + ".";
-  drawMarkers(); if (!S.sel) render();
+}
+
+let _renderQueued = false;
+function renderSoon() {                     // several triggers in the same moment give one redraw
+  if (_renderQueued) return;
+  _renderQueued = true;
+  requestAnimationFrame(() => { _renderQueued = false; if (!S.sel) render(); });
 }
 
 async function load() {
   toast("Loading…");
+  const statusP = fetchStatuses();          // runs alongside the map-data download
   const why = [];
   let items = [];
   try { items = await loadArcGIS(); sourceNote = "Live from the City’s washroom & drinking water layer."; }
@@ -304,8 +319,13 @@ async function load() {
   const w = items.filter(f => f.kind === "washroom").length, d = items.filter(f => f.kind === "water").length;
   sourceNote += " " + w + " washrooms, " + d + " drinking water.";
   S.items = items;
-  drawMarkers(); render();
-  mergeLive();
+  // Wait a moment for the statuses so the first draw already has them; if they are slow, draw now and update quietly later
+  const early = await Promise.race([statusP, new Promise(r => setTimeout(() => r(null), 2500))]);
+  if (early) { applyStatuses(early); drawMarkers(); render(); }
+  else {
+    drawMarkers(); render();
+    statusP.then(r => { applyStatuses(r); drawMarkers(true); renderSoon(); });
+  }
 }
 $("toast").onclick = () => { if ($("toast").textContent.includes("retry")) load(); };
 function toast(t) { const el = $("toast"); el.textContent = t; el.style.display = t ? "block" : "none"; }
@@ -314,10 +334,15 @@ function toast(t) { const el = $("toast"); el.textContent = t; el.style.display 
 const MONTHS = ["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"];
 const DAYS = ["sun","mon","tue","wed","thu","fri","sat"];
 const MON_RE = MONTHS.join("|"), DAY_RE = DAYS.join("|");
+const TORONTO_FMT = new Intl.DateTimeFormat("en-CA", {timeZone: "America/Toronto", weekday: "short", month: "numeric", hour: "numeric", minute: "numeric", hourCycle: "h23"});
+let _tnKey = -1, _tn = null;
 function torontoNow() {
-  const p = new Intl.DateTimeFormat("en-CA", {timeZone: "America/Toronto", weekday: "short", month: "numeric", hour: "numeric", minute: "numeric", hourCycle: "h23"}).formatToParts(new Date());
+  const key = Math.floor(Date.now() / 60000);
+  if (key === _tnKey) return _tn;
+  const p = TORONTO_FMT.formatToParts(new Date());
   const g = t => p.find(x => x.type === t).value;
-  return {day: DAYS.indexOf(g("weekday").toLowerCase().slice(0, 3)), month: +g("month") - 1, mins: (+g("hour") % 24) * 60 + +g("minute")};
+  _tnKey = key;
+  return (_tn = {day: DAYS.indexOf(g("weekday").toLowerCase().slice(0, 3)), month: +g("month") - 1, mins: (+g("hour") % 24) * 60 + +g("minute")});
 }
 const inRange = (v, a, b) => a <= b ? v >= a && v <= b : v >= a || v <= b;   // handles wrap (e.g. Nov–Mar)
 function seasonOK(seg, month) {
@@ -334,7 +359,13 @@ function dayOK(seg, day) {
   return inRange(day, a, b);
 }
 const TIME_RE = /(\d{1,2})(?::(\d{2}))?\s*([ap])?\.?m?\.?\s*(?:to|-|–|—|until)\s*(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?/gi;
-function openState(f) {
+let STATE_VER = 0;                          // bumped whenever the City's statuses change
+function openState(f) {                     // cached per place and per minute
+  const k = Math.floor(Date.now() / 60000) + ":" + STATE_VER;
+  if (f._osk !== k) { f._os = openStateRaw(f); f._osk = k; }
+  return f._os;
+}
+function openStateRaw(f) {
   if (f.live) {
     if (liveClosed(f.live)) return false;
     return true;
@@ -403,9 +434,9 @@ const inCategory = f => S.filter === "all" || (S.filter === "access" ? f.access 
 const visible = () => S.items.filter(f => inCategory(f) && (!S.openOnly || openState(f) === true));
 
 /* ---------- Rendering ---------- */
-function drawMarkers() {
+function drawMarkers(quiet) {
   const pane = map.getPane("overlayPane");
-  pane.style.transition = "none"; pane.style.opacity = 0;          // start invisible…
+  if (!quiet) { pane.style.transition = "none"; pane.style.opacity = 0; }          // start invisible…
   layer.clearLayers();
   const cs = getComputedStyle(document.documentElement);
   const colour = {washroom: cs.getPropertyValue("--wc").trim(), water: cs.getPropertyValue("--water").trim()};
@@ -414,7 +445,7 @@ function drawMarkers() {
     f.marker = L.circleMarker([f.lat, f.lon], {radius: 9, color: "#fff", weight: 2, fillColor: st === false ? "#9ca3af" : (colour[f.kind] || colour.washroom), fillOpacity: st === false ? .7 : 1, bubblingMouseEvents: false})
       .on("click", () => select(f)).addTo(layer);
   }
-  requestAnimationFrame(() => requestAnimationFrame(() => { pane.style.transition = "opacity .35s ease"; pane.style.opacity = 1; setTimeout(() => { pane.style.transition = ""; pane.style.opacity = ""; }, 450); }));   // …then fade in, then clear the effect
+  if (!quiet) requestAnimationFrame(() => requestAnimationFrame(() => { pane.style.transition = "opacity .35s ease"; pane.style.opacity = 1; setTimeout(() => { pane.style.transition = ""; pane.style.opacity = ""; }, 450); }));   // …then fade in, then clear the effect
 }
 
 function render() {
@@ -548,7 +579,7 @@ function locate(fly) {
     S.pos = [p.coords.latitude, p.coords.longitude];
     if (me) me.setLatLng(S.pos); else me = L.circleMarker(S.pos, {radius: 8, color: "#fff", weight: 3, fillColor: "#2563eb", fillOpacity: 1}).addTo(map);
     if (fly || !centered) map.flyTo(S.pos, 15, {duration: .8});
-    centered = true; render();
+    centered = true; renderSoon();
   }, () => toast("Location permission denied. Showing downtown Toronto."), {enableHighAccuracy: true, timeout: 10000});
 }
 $("loc").onclick = () => locate(true);
