@@ -23,6 +23,7 @@ html{-webkit-text-size-adjust:100%}
 .dd-opt:last-child{border-bottom:0}
 .dd-opt.sel{background:var(--accent);color:#fff}
 #top.open{z-index:1002}
+@media (prefers-color-scheme:dark){.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.9) contrast(.9) saturate(.7)}}
 #top,#chips,#chips2,#loc,#sheet,button,a{touch-action:manipulation}
 .chip,#loc{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font:16px/1.35 -apple-system,system-ui,Segoe UI,Roboto,sans-serif;color:var(--fg);background:var(--bg)}
@@ -106,10 +107,7 @@ const PaddedTiles = L.TileLayer.extend({
     return L.bounds(b.min.subtract([pad, pad]), b.max.add([pad, pad]));
   }
 });
-const CARTO_LIGHT = "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png";
-const CARTO_DARK = "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png";
-const darkQuery = matchMedia("(prefers-color-scheme: dark)");
-const baseMap = new PaddedTiles(darkQuery.matches ? CARTO_DARK : CARTO_LIGHT, {maxZoom: 20, subdomains: "abcd", attribution: "© OpenStreetMap contributors © CARTO", keepBuffer: 4, updateWhenIdle: false, updateWhenZooming: false, updateInterval: 100}).addTo(map);
+new PaddedTiles("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19, attribution: "© OpenStreetMap contributors", keepBuffer: 4, updateWhenIdle: false, updateWhenZooming: false, updateInterval: 100}).addTo(map);
 const layer = L.layerGroup().addTo(map);
 map.on("click", () => { if (S.sel) { S.sel = null; render(); setSnap(0); } });
 let me = null;
@@ -455,7 +453,7 @@ function render() {
     <button class="row" data-i="${i}">
       <div class="ic ${kindClass(f)}">${icon(f)}</div>
       <div class="tx"><div class="nm">${esc(f.name)}</div><div class="sub">${esc(f.address || kindLabel(f))}</div>${openPill(f)} ${pill(f.status)}${f.bottle ? ' <span class="pill green">🚰 Bottle refill</span>' : ""}${f.access ? " ♿" : ""}${updated(f) ? `<div class="sub" style="font-size:12px">Updated ${esc(updated(f))}</div>` : ""}</div>
-      <div class="dist">${fmt(d)}</div></button>`).join("") + `<div class="foot">${esc(sourceNote)} Map © OpenStreetMap contributors © CARTO.
+      <div class="dist">${fmt(d)}</div></button>`).join("") + `<div class="foot">${esc(sourceNote)} Map © OpenStreetMap contributors.
       <details><summary>Debug info</summary>
       <p>Feed entries with no match (${S.unmatched.length}):<br>${S.unmatched.slice(0, 25).map(esc).join("<br>")}</p>
       <p><input id="dbgq" placeholder="Type a place name to inspect" style="width:100%;height:40px;padding:0 10px;font-size:16px"></p>
@@ -578,7 +576,7 @@ $("handle").addEventListener("pointerup", () => {
 });
 
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { drawMarkers(); if (!S.sel) render(); } });
-darkQuery.addEventListener("change", () => { baseMap.setUrl(darkQuery.matches ? CARTO_DARK : CARTO_LIGHT); drawMarkers(); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawMarkers);
 load(); locate(false);
 </script>
 </body>
