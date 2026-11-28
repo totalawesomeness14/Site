@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-title" content="Washrooms">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
 <style>
-:root{--bg:#fff;--fg:#111827;--muted:#6b7280;--line:#e5e7eb;--chip:#fff;--accent:#4f46e5;--wc:#4f46e5;--water:#0284c7}
+:root{color-scheme:light dark;--bg:#fff;--fg:#111827;--muted:#6b7280;--line:#e5e7eb;--chip:#fff;--accent:#4f46e5;--wc:#4f46e5;--water:#0284c7}
 @media (prefers-color-scheme:dark){:root{--bg:#1c1c1e;--fg:#f3f4f6;--muted:#9ca3af;--line:#3a3a3c;--chip:#2c2c2e;--accent:#818cf8;--wc:#818cf8;--water:#38bdf8}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{-webkit-text-size-adjust:100%}
@@ -25,7 +25,7 @@ html{-webkit-text-size-adjust:100%}
 #top.open{z-index:1002}
 #top,#chips,#chips2,#loc,#sheet,button,a{touch-action:manipulation}
 .chip,#loc{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font:16px/1.35 -apple-system,system-ui,Segoe UI,Roboto,sans-serif;color:var(--fg);background:transparent}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font:16px/1.35 -apple-system,system-ui,Segoe UI,Roboto,sans-serif;color:var(--fg);background:var(--bg)}
 #map{position:fixed;inset:0}
 #top{position:fixed;top:0;left:0;right:0;z-index:1000;padding:calc(env(safe-area-inset-top) + 8px) 0 0}
 #chips,#chips2{display:flex;gap:8px;padding:0 12px 4px;align-items:flex-start}
@@ -410,7 +410,7 @@ function drawMarkers() {
   const colour = {washroom: cs.getPropertyValue("--wc").trim(), water: cs.getPropertyValue("--water").trim()};
   for (const f of visible()) {
     const st = openState(f);
-    L.circleMarker([f.lat, f.lon], {radius: 9, color: "#fff", weight: 2, fillColor: st === false ? "#9ca3af" : (colour[f.kind] || colour.washroom), fillOpacity: st === false ? .7 : 1, bubblingMouseEvents: false})
+    f.marker = L.circleMarker([f.lat, f.lon], {radius: 9, color: "#fff", weight: 2, fillColor: st === false ? "#9ca3af" : (colour[f.kind] || colour.washroom), fillOpacity: st === false ? .7 : 1, bubblingMouseEvents: false})
       .on("click", () => select(f)).addTo(layer);
   }
   requestAnimationFrame(() => requestAnimationFrame(() => { pane.style.transition = "opacity .35s ease"; pane.style.opacity = 1; setTimeout(() => { pane.style.transition = ""; pane.style.opacity = ""; }, 450); }));   // …then fade in, then clear the effect
@@ -478,6 +478,7 @@ function highlight(f) {
 }
 function select(f) {
   S.sel = f; render(); setSnap(1);
+  if (f.marker) f.marker.bringToFront();                 // a selected point goes on top of any that overlap it
   const z = Math.max(map.getZoom(), 16), H = innerHeight, topBar = 110;
   // put the point in the middle of the map area that stays visible above the sheet
   const visibleCenter = Math.max(topBar + 40, (topBar + H * (1 - SNAPS[1])) / 2 - 40);   // 40 px higher than dead centre
