@@ -318,6 +318,20 @@ function renderSoon() {                     // several triggers in the same mome
   requestAnimationFrame(() => { _renderQueued = false; if (!S.sel) render(); });
 }
 
+function markDuplicates(items) {
+  const groups = new Map();
+  for (const f of items) {
+    const key = norm(f.name) + "|" + norm(f.address || "") + "|" + f.kind;
+    (groups.get(key) || groups.set(key, []).get(key)).push(f);
+  }
+  for (const g of groups.values()) {
+    if (g.length < 2) continue;
+    g.forEach((f, i) => { f.dup = true; f.dupIndex = i + 1; f.dupCount = g.length; });
+  }
+}
+// what tells one entry of a multi-entry place apart: where it is in the building, else its type, else a number
+const whereLabel = f => f.details || (f.props && (f.props.TYPE || f.props.LOCATION_DETAILS)) || ("Washroom " + f.dupIndex + " of " + f.dupCount);
+
 async function load() {
   toast("Loading…");
   const statusP = fetchStatuses();          // runs alongside the map-data download
@@ -335,6 +349,7 @@ async function load() {
   } else toast("");
   const w = items.filter(f => f.kind === "washroom").length, d = items.filter(f => f.kind === "water").length;
   sourceNote += " " + w + " washrooms, " + d + " drinking water.";
+  markDuplicates(items);
   S.items = items;
   // Wait a moment for the statuses so the first draw already has them; if they are slow, draw now and update quietly later
   const early = await Promise.race([statusP, new Promise(r => setTimeout(() => r(null), 2500))]);
@@ -506,7 +521,7 @@ function render() {
   body.innerHTML = list.length ? list.map(([f, d], i) => `
     <button class="row" data-i="${i}">
       <div class="ic ${kindClass(f)}">${icon(f)}</div>
-      <div class="tx"><div class="nm">${esc(f.name)}</div><div class="sub">${esc(f.address || kindLabel(f))}</div>${openPill(f)} ${pill(f.status)}${f.bottle ? ' <span class="pill green">🚰 Bottle refill</span>' : ""}${f.access ? " ♿" : ""}${updated(f) ? `<div class="sub" style="font-size:12px">Updated ${esc(updated(f))}</div>` : ""}</div>
+      <div class="tx"><div class="nm">${esc(f.name)}</div><div class="sub">${esc(f.address || kindLabel(f))}</div>${f.dup ? `<div class="sub" style="color:var(--fg);opacity:.85">${esc(whereLabel(f))}</div>` : ""}${openPill(f)} ${pill(f.status)}${f.bottle ? ' <span class="pill green">🚰 Bottle refill</span>' : ""}${f.access ? " ♿" : ""}${updated(f) ? `<div class="sub" style="font-size:12px">Updated ${esc(updated(f))}</div>` : ""}</div>
       <div class="dist">${fmt(d)}</div></button>`).join("") + `<div class="foot">${esc(sourceNote)} Map © OpenStreetMap contributors.
       <details><summary>Debug info</summary>
       <p>Feed entries with no match (${S.unmatched.length}):<br>${S.unmatched.slice(0, 25).map(esc).join("<br>")}</p>
