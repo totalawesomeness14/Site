@@ -152,7 +152,7 @@ function initDots() {
   map.addSource("dots", {type: "geojson", data: EMPTY});
   map.addSource("sel", {type: "geojson", data: EMPTY});
   map.addLayer({id: "dots", type: "circle", source: "dots", paint: dotPaint()});
-  map.addLayer({id: "sel-ring", type: "circle", source: "sel", paint: {"circle-radius": 13, "circle-color": "#f59e0b", "circle-opacity": 0, "circle-stroke-width": 2.5, "circle-stroke-color": "#f59e0b"}});
+  map.addLayer({id: "sel-ring", type: "circle", source: "sel", paint: {"circle-radius": 12, "circle-color": "#f59e0b", "circle-opacity": 0, "circle-stroke-width": 2.5, "circle-stroke-color": "#f59e0b"}});
   map.addLayer({id: "sel-dot", type: "circle", source: "sel", paint: dotPaint()});     // the selected dot is drawn again on top, so it is never hidden by a neighbour
   map.on("click", onMapClick);
   map.on("mousemove", e => { map.getCanvas().style.cursor = nearestDot(e.point) ? "pointer" : ""; });
@@ -682,7 +682,7 @@ function locate(fly) {
       if (me) me.setLngLat([S.pos[1], S.pos[0]]);
       else { const el = document.createElement("div"); el.className = "me"; el.innerHTML = '<span class="pulse"></span><span class="dot"></span>'; me = new maplibregl.Marker({element: el}).setLngLat([S.pos[1], S.pos[0]]).addTo(map); }
     }
-    if (fly || !centered) flyAbove(S.pos[0], S.pos[1], 15, sheet.offsetHeight, .8);
+    if (fly || !centered) flyAbove(S.pos[0], S.pos[1], fly ? 15 : (map ? map.getZoom() : 12), sheet.offsetHeight, .8);   // the location button zooms in; the first automatic fix only moves there
     centered = true; renderSoon();
   }, err => toast(err && err.code === 1 ? "Location permission denied. Showing downtown Toronto." : "Couldn’t get your location.", 4000), {enableHighAccuracy: true, timeout: 10000});
 }
