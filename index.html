@@ -6,6 +6,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Washrooms">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1c1c1e">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
 <style>
 :root{color-scheme:light dark;--bg:#fff;--fg:#111827;--muted:#6b7280;--line:#e5e7eb;--chip:#fff;--accent:#4f46e5;--wc:#4f46e5;--water:#0284c7}
@@ -38,14 +40,18 @@ html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font:16p
 #toast{white-space:pre-wrap;word-break:break-word;max-height:30vh;overflow:auto;margin:6px 12px 0;padding:10px 14px;border-radius:12px;background:var(--chip);box-shadow:0 1px 4px rgba(0,0,0,.25);font-size:14px;display:none}
 #loc{display:grid;place-items:center;padding:0;flex:none;width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.55);background:color-mix(in srgb,var(--chip) 50%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:var(--accent);font-size:22px;box-shadow:0 1px 4px rgba(0,0,0,.25)}
 .leaflet-top.leaflet-left{top:calc(env(safe-area-inset-top) + 60px)}
-#sheet{position:fixed;left:0;right:0;bottom:0;z-index:1001;height:var(--h,32dvh);height:var(--h,32vh);background:var(--bg);background:color-mix(in srgb,var(--bg) 75%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-radius:18px 18px 0 0;box-shadow:0 -2px 12px rgba(0,0,0,.25);display:flex;flex-direction:column;transition:height .25s ease}
+#sheet{position:fixed;left:0;right:0;bottom:0;z-index:1001;height:var(--max,90vh);transform:translateY(calc(var(--max,90vh) - var(--h,32vh)));will-change:transform;background:var(--bg);background:color-mix(in srgb,var(--bg) 75%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-radius:18px 18px 0 0;box-shadow:0 -2px 12px rgba(0,0,0,.25);display:flex;flex-direction:column;transition:transform .25s ease}
 #sheet.drag{transition:none}
-#sheet.slow{transition:height .33s ease}
+#sheet.slow{transition:transform .33s ease}
 #handle{padding:10px 0 6px;touch-action:none;cursor:grab}
 #handle i{display:block;width:40px;height:5px;margin:0 auto;border-radius:3px;background:var(--line)}
+#search::-webkit-search-cancel-button{-webkit-appearance:none;display:none}
+#clear{position:absolute;right:2px;top:0;width:44px;height:44px;border:0;padding:0;background:none;color:var(--muted);display:grid;place-items:center}
+#clear[hidden]{display:none}
 .srow{display:flex;align-items:center;gap:8px;margin:0 12px 8px}
-#search{flex:1;min-width:0;margin:0;height:44px;padding:0 14px;border:1px solid var(--line);border-radius:12px;background:var(--chip);background:color-mix(in srgb,var(--chip) 50%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:var(--fg);font-size:16px;font-family:inherit}
-#body{flex:1;overflow-y:auto;overscroll-behavior:contain;padding-bottom:calc(env(safe-area-inset-bottom) + 12px)}
+.sbox{position:relative;flex:1;min-width:0}
+#search{width:100%;margin:0;height:44px;padding:0 44px 0 14px;border:1px solid var(--line);border-radius:12px;background:var(--chip);background:color-mix(in srgb,var(--chip) 50%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:var(--fg);font-size:16px;font-family:inherit}
+#body{flex:1;overflow-y:auto;overscroll-behavior:contain;padding-bottom:calc(var(--max,90vh) - var(--h,32vh) + env(safe-area-inset-bottom) + 12px)}
 .row{display:flex;gap:12px;align-items:center;width:100%;min-height:64px;padding:10px 14px;border:0;border-bottom:1px solid var(--line);background:none;color:inherit;font:inherit;text-align:left}
 .ic{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:20px}
 .wc{background:var(--wc)}.water{background:var(--water)}
@@ -77,7 +83,10 @@ dl{margin:0}dt{font-size:12px;text-transform:uppercase;letter-spacing:.04em;colo
   <div id="handle"><i></i></div>
   <div class="srow" id="srow">
   <button id="loc" aria-label="My location"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><path d="M12 2.5v3.5M12 18v3.5M2.5 12H6M18 12h3.5"/></svg></button>
+  <div class="sbox">
   <input id="search" type="search" placeholder="Search park or address" enterkeyhint="search">
+  <button id="clear" type="button" aria-label="Clear search" hidden><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9" fill="currentColor"/><path d="M6.7 6.7l6.6 6.6M13.3 6.7l-6.6 6.6" stroke="var(--bg)" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+  </div>
   </div>
   <div id="body"></div>
 </section>
@@ -549,7 +558,11 @@ $("openChip").onclick = e => {
   b.setAttribute("aria-pressed", S.openOnly);
   drawMarkers(); render();
 };
-$("search").oninput = e => { S.q = e.target.value; S.sel = null; render(); };
+$("search").oninput = e => { S.q = e.target.value; S.sel = null; $("clear").hidden = !e.target.value; render(); };
+const keepKeyboard = e => e.preventDefault();            // tapping × must not close the keyboard
+$("clear").addEventListener("pointerdown", keepKeyboard);
+$("clear").addEventListener("mousedown", keepKeyboard);
+$("clear").addEventListener("click", () => { $("search").value = ""; S.q = ""; $("clear").hidden = true; render(); });
 let preSnap = 0;
 /* Open the sheet to full height BEFORE the keyboard appears, so the search box is already near the top
    and Safari has no reason to scroll the whole page up to reach it. */
@@ -586,23 +599,27 @@ $("loc").onclick = () => locate(true);
 
 /* ---------- Bottom sheet (tap or drag the handle) ---------- */
 const sheet = $("sheet");
-function setSnap(i) { S.snap = i; sheet.style.setProperty("--h", SNAPS[i] * 100 + "vh"); }
-setSnap(0);
+const maxPx = () => Math.round(innerHeight * 0.9);
+const visibleH = () => innerHeight - sheet.getBoundingClientRect().top;        // how much of the sheet is showing
+function setSnap(i) { S.snap = i; sheet.style.setProperty("--h", Math.round(SNAPS[i] * innerHeight) + "px"); }
+function setMax() { sheet.style.setProperty("--max", maxPx() + "px"); setSnap(S.snap || 0); }
+setMax();
+addEventListener("resize", setMax);
 let startY = 0, startH = 0, moved = false;
 $("handle").addEventListener("pointerdown", e => {
-  startY = e.clientY; startH = sheet.offsetHeight; moved = false;
+  startY = e.clientY; startH = visibleH(); moved = false;
   sheet.classList.add("drag"); e.target.setPointerCapture && $("handle").setPointerCapture(e.pointerId);
 });
 $("handle").addEventListener("pointermove", e => {
   if (!sheet.classList.contains("drag")) return;
   const dy = startY - e.clientY; if (Math.abs(dy) > 4) moved = true;
-  const h = Math.min(innerHeight * .92, Math.max(innerHeight * .2, startH + dy));
+  const h = Math.min(maxPx(), Math.max(innerHeight * .2, startH + dy));
   sheet.style.setProperty("--h", h + "px");
 });
 $("handle").addEventListener("pointerup", () => {
   sheet.classList.remove("drag");
   if (!moved) return setSnap((S.snap + 1) % SNAPS.length);
-  const frac = sheet.offsetHeight / innerHeight;
+  const frac = visibleH() / innerHeight;
   setSnap(SNAPS.reduce((b, v, i) => Math.abs(v - frac) < Math.abs(SNAPS[b] - frac) ? i : b, 0));
 });
 
