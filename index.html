@@ -27,6 +27,11 @@ html{-webkit-text-size-adjust:100%}
 .dd-opt:last-child{border-bottom:0}
 .dd-opt.sel{background:var(--accent);color:#fff}
 #top.open{z-index:1002}
+.me-icon{background:none;border:0}
+.me{position:relative;width:26px;height:26px}
+.me .dot{position:absolute;inset:0;border-radius:50%;background:#007aff;border:3px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.2),0 2px 8px rgba(0,0,0,.45)}
+.me .pulse{position:absolute;inset:-16px;border-radius:50%;background:rgba(0,122,255,.35);animation:mepulse 2s ease-out infinite}
+@keyframes mepulse{0%{transform:scale(.35);opacity:.9}100%{transform:scale(1);opacity:0}}
 body::before{content:"";position:fixed;top:0;left:0;right:0;height:max(env(safe-area-inset-top),2px);background:var(--bg);z-index:999;pointer-events:none}
 @media (prefers-color-scheme:dark){.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.9) contrast(.9) saturate(.7)}}
 #top,#chips,#chips2,#loc,#sheet,button,a{touch-action:manipulation}
@@ -546,14 +551,17 @@ function highlight(f) {
   if (hl) { map.removeLayer(hl); hl = null; }
   if (f) hl = L.circleMarker([f.lat, f.lon], {radius: 12, color: "#f59e0b", weight: 2.5, fill: false, interactive: false}).addTo(map);
 }
+// Fly so the point sits in the middle of the map area that stays visible above the sheet (40 px higher than dead centre)
+function flyAbove(lat, lon, z, sheetPx, seconds) {
+  const H = innerHeight, topBar = 110;
+  const visibleCenter = Math.max(topBar + 40, (topBar + (H - sheetPx)) / 2 - 40);
+  const target = map.unproject(map.project([lat, lon], z).add([0, map.getSize().y / 2 - visibleCenter]), z);
+  map.flyTo(target, z, {duration: seconds});
+}
 function select(f) {
   S.sel = f; render(); setSnap(1);
   if (f.marker) f.marker.bringToFront();                 // a selected point goes on top of any that overlap it
-  const z = Math.max(map.getZoom(), 16), H = innerHeight, topBar = 110;
-  // put the point in the middle of the map area that stays visible above the sheet
-  const visibleCenter = Math.max(topBar + 40, (topBar + H * (1 - SNAPS[1])) / 2 - 40);   // 40 px higher than dead centre
-  const target = map.unproject(map.project([f.lat, f.lon], z).add([0, map.getSize().y / 2 - visibleCenter]), z);
-  map.flyTo(target, z, {duration: .6});
+  flyAbove(f.lat, f.lon, Math.max(map.getZoom(), 16), innerHeight * SNAPS[1], .6);
   highlight(f);
   $("body").scrollTop = 0;
 }
@@ -619,8 +627,8 @@ function locate(fly) {
   if (!navigator.geolocation) return toast("Location isn’t available in this browser.", 4000);
   navigator.geolocation.getCurrentPosition(p => {
     S.pos = [p.coords.latitude, p.coords.longitude];
-    if (me) me.setLatLng(S.pos); else me = L.circleMarker(S.pos, {radius: 8, color: "#fff", weight: 3, fillColor: "#2563eb", fillOpacity: 1}).addTo(map);
-    if (fly || !centered) map.flyTo(S.pos, 15, {duration: .8});
+    if (me) me.setLatLng(S.pos); else me = L.marker(S.pos, {icon: L.divIcon({className: "me-icon", html: '<div class="me"><span class="pulse"></span><span class="dot"></span></div>', iconSize: [26, 26], iconAnchor: [13, 13]}), interactive: false, keyboard: false, zIndexOffset: 1000}).addTo(map);
+    if (fly || !centered) flyAbove(S.pos[0], S.pos[1], 15, sheet.offsetHeight, .8);
     centered = true; renderSoon();
   }, err => toast(err && err.code === 1 ? "Location permission denied. Showing downtown Toronto." : "Couldn’t get your location.", 4000), {enableHighAccuracy: true, timeout: 10000});
 }
