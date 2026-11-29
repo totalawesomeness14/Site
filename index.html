@@ -40,9 +40,9 @@ html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font:16p
 #toast{white-space:pre-wrap;word-break:break-word;max-height:30vh;overflow:auto;margin:6px 12px 0;padding:10px 14px;border-radius:12px;background:var(--chip);box-shadow:0 1px 4px rgba(0,0,0,.25);font-size:14px;display:none}
 #loc{display:grid;place-items:center;padding:0;flex:none;width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.55);background:color-mix(in srgb,var(--chip) 50%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:var(--accent);font-size:22px;box-shadow:0 1px 4px rgba(0,0,0,.25)}
 .leaflet-top.leaflet-left{top:calc(env(safe-area-inset-top) + 60px)}
-#sheet{position:fixed;left:0;right:0;bottom:0;z-index:1001;height:var(--max,90vh);transform:translateY(calc(var(--max,90vh) - var(--h,32vh)));will-change:transform;background:var(--bg);background:color-mix(in srgb,var(--bg) 75%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-radius:18px 18px 0 0;box-shadow:0 -2px 12px rgba(0,0,0,.25);display:flex;flex-direction:column;transition:transform .25s ease}
+#sheet{position:fixed;left:0;right:0;bottom:0;z-index:1001;height:var(--h,32dvh);height:var(--h,32vh);background:var(--bg);background:color-mix(in srgb,var(--bg) 75%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-radius:18px 18px 0 0;box-shadow:0 -2px 12px rgba(0,0,0,.25);display:flex;flex-direction:column;transition:height .25s ease}
 #sheet.drag{transition:none}
-#sheet.slow{transition:transform .33s ease}
+#sheet.slow{transition:height .33s ease}
 #handle{padding:10px 0 6px;touch-action:none;cursor:grab}
 #handle i{display:block;width:40px;height:5px;margin:0 auto;border-radius:3px;background:var(--line)}
 #search::-webkit-search-cancel-button{-webkit-appearance:none;display:none}
@@ -51,7 +51,7 @@ html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font:16p
 .srow{display:flex;align-items:center;gap:8px;margin:0 12px 8px}
 .sbox{position:relative;flex:1;min-width:0}
 #search{width:100%;margin:0;height:44px;padding:0 44px 0 14px;border:1px solid var(--line);border-radius:12px;background:var(--chip);background:color-mix(in srgb,var(--chip) 50%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:var(--fg);font-size:16px;font-family:inherit}
-#body{flex:1;overflow-y:auto;overscroll-behavior:contain;padding-bottom:calc(var(--max,90vh) - var(--h,32vh) + env(safe-area-inset-bottom) + 12px)}
+#body{flex:1;overflow-y:auto;overscroll-behavior:contain;padding-bottom:calc(env(safe-area-inset-bottom) + 12px)}
 .row{display:flex;gap:12px;align-items:center;width:100%;min-height:64px;padding:10px 14px;border:0;border-bottom:1px solid var(--line);background:none;color:inherit;font:inherit;text-align:left}
 .ic{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:20px}
 .wc{background:var(--wc)}.water{background:var(--water)}
@@ -336,8 +336,15 @@ async function load() {
     statusP.then(r => { applyStatuses(r); drawMarkers(true); renderSoon(); });
   }
 }
-$("toast").onclick = () => { if ($("toast").textContent.includes("retry")) load(); };
-function toast(t) { const el = $("toast"); el.textContent = t; el.style.display = t ? "block" : "none"; }
+$("toast").onclick = () => { if ($("toast").textContent.includes("retry")) load(); else toast(""); };   // tap any other message to dismiss it
+let lastListScroll = 0;
+let _toastTimer = 0;
+function toast(t, autoHideMs) {
+  const el = $("toast");
+  el.textContent = t; el.style.display = t ? "block" : "none";
+  clearTimeout(_toastTimer);
+  if (t && autoHideMs) _toastTimer = setTimeout(() => { if (el.textContent === t) { el.textContent = ""; el.style.display = "none"; } }, autoHideMs);
+}
 
 /* ---------- Open now (from listed hours, Toronto time) ---------- */
 const MONTHS = ["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"];
@@ -509,7 +516,7 @@ function render() {
     const feed = S.feedRows.filter(e => norm(JSON.stringify(e)).includes(q)).slice(0, 3).map(e => "FEED: " + JSON.stringify(e));
     out.textContent = (hits.concat(feed).join("\n\n")) || "No match in map data or live feeds (" + S.items.length + " map records, " + S.feedRows.length + " feed rows loaded).";
   };
-  body.querySelectorAll(".row").forEach(b => b.onclick = () => select(list[+b.dataset.i][0]));
+  body.querySelectorAll(".row").forEach(b => b.onclick = () => { if (Date.now() - lastListScroll < 150) return; select(list[+b.dataset.i][0]); });
 }
 
 let hl = null;
@@ -585,41 +592,39 @@ $("search").onfocus = () => { if (S.snap !== 2) { preSnap = S.snap; setSnap(2); 
 $("search").onblur = () => lowerSheet();
 $("search").onkeydown = e => { if (e.key === "Enter") e.target.blur(); };
 
-let centered = false;
+let centered = false, userMoved = false;
+$("map").addEventListener("pointerdown", () => { userMoved = true; }, {passive: true});     // you have touched the map: stop auto-centring
 function locate(fly) {
-  if (!navigator.geolocation) return toast("Location isn’t available in this browser.");
+  if (!navigator.geolocation) return toast("Location isn’t available in this browser.", 4000);
   navigator.geolocation.getCurrentPosition(p => {
     S.pos = [p.coords.latitude, p.coords.longitude];
     if (me) me.setLatLng(S.pos); else me = L.circleMarker(S.pos, {radius: 8, color: "#fff", weight: 3, fillColor: "#2563eb", fillOpacity: 1}).addTo(map);
-    if (fly || !centered) map.flyTo(S.pos, 15, {duration: .8});
+    if (fly || (!centered && !userMoved && !S.sel)) map.flyTo(S.pos, 15, {duration: .8});
     centered = true; renderSoon();
-  }, () => toast("Location permission denied. Showing downtown Toronto."), {enableHighAccuracy: true, timeout: 10000});
+  }, err => toast(err && err.code === 1 ? "Location permission denied. Showing downtown Toronto." : "Couldn’t get your location.", 4000), {enableHighAccuracy: true, timeout: 10000});
 }
 $("loc").onclick = () => locate(true);
 
 /* ---------- Bottom sheet (tap or drag the handle) ---------- */
 const sheet = $("sheet");
-const maxPx = () => Math.round(innerHeight * 0.9);
-const visibleH = () => innerHeight - sheet.getBoundingClientRect().top;        // how much of the sheet is showing
-function setSnap(i) { S.snap = i; sheet.style.setProperty("--h", Math.round(SNAPS[i] * innerHeight) + "px"); }
-function setMax() { sheet.style.setProperty("--max", maxPx() + "px"); setSnap(S.snap || 0); }
-setMax();
-addEventListener("resize", setMax);
+$("body").addEventListener("scroll", () => { lastListScroll = Date.now(); }, {passive: true});
+function setSnap(i) { S.snap = i; sheet.style.setProperty("--h", SNAPS[i] * 100 + "vh"); }
+setSnap(0);
 let startY = 0, startH = 0, moved = false;
 $("handle").addEventListener("pointerdown", e => {
-  startY = e.clientY; startH = visibleH(); moved = false;
+  startY = e.clientY; startH = sheet.offsetHeight; moved = false;
   sheet.classList.add("drag"); e.target.setPointerCapture && $("handle").setPointerCapture(e.pointerId);
 });
 $("handle").addEventListener("pointermove", e => {
   if (!sheet.classList.contains("drag")) return;
   const dy = startY - e.clientY; if (Math.abs(dy) > 4) moved = true;
-  const h = Math.min(maxPx(), Math.max(innerHeight * .2, startH + dy));
+  const h = Math.min(innerHeight * .92, Math.max(innerHeight * .2, startH + dy));
   sheet.style.setProperty("--h", h + "px");
 });
 $("handle").addEventListener("pointerup", () => {
   sheet.classList.remove("drag");
   if (!moved) return setSnap((S.snap + 1) % SNAPS.length);
-  const frac = visibleH() / innerHeight;
+  const frac = sheet.offsetHeight / innerHeight;
   setSnap(SNAPS.reduce((b, v, i) => Math.abs(v - frac) < Math.abs(SNAPS[b] - frac) ? i : b, 0));
 });
 
