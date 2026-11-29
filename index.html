@@ -6,9 +6,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Washrooms">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1c1c1e">
+<meta name="theme-color" content="#ffffff">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
 <style>
 :root{color-scheme:light dark;--bg:#fff;--fg:#111827;--muted:#6b7280;--line:#e5e7eb;--chip:#fff;--accent:#4f46e5;--wc:#4f46e5;--water:#0284c7}
@@ -104,6 +105,11 @@ const DEFAULT = [43.6532, -79.3832];
 const FILTERS = [["all", "All"], ["washroom", "Washrooms"], ["water", "Drinking water"], ["bottle", "Bottle refill"]];
 const SNAPS = [0.32, 0.6, 0.9];
 
+/* Keep Safari's top-bar colour in step with light/dark mode (a plain tag that the page updates; media-specific tags were ignored) */
+const themeMeta = document.querySelector('meta[name="theme-color"]');
+const syncTheme = () => themeMeta.setAttribute("content", matchMedia("(prefers-color-scheme: dark)").matches ? "#1c1c1e" : "#ffffff");
+syncTheme();
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncTheme);
 const S = {openOnly: false, feedRows: [], unmatched: [], items: [], filter: "all", q: "", pos: null, sel: null, snap: 0};
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
