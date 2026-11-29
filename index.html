@@ -6,6 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Washrooms">
+<meta name="color-scheme" content="light dark">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1c1c1e">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
@@ -25,6 +26,7 @@ html{-webkit-text-size-adjust:100%}
 .dd-opt:last-child{border-bottom:0}
 .dd-opt.sel{background:var(--accent);color:#fff}
 #top.open{z-index:1002}
+body::before{content:"";position:fixed;top:0;left:0;right:0;height:max(env(safe-area-inset-top),2px);background:var(--bg);z-index:999;pointer-events:none}
 @media (prefers-color-scheme:dark){.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.9) contrast(.9) saturate(.7)}}
 #top,#chips,#chips2,#loc,#sheet,button,a{touch-action:manipulation}
 .chip,#loc{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
@@ -337,7 +339,6 @@ async function load() {
   }
 }
 $("toast").onclick = () => { if ($("toast").textContent.includes("retry")) load(); else toast(""); };   // tap any other message to dismiss it
-let lastListScroll = 0;
 let _toastTimer = 0;
 function toast(t, autoHideMs) {
   const el = $("toast");
@@ -516,7 +517,7 @@ function render() {
     const feed = S.feedRows.filter(e => norm(JSON.stringify(e)).includes(q)).slice(0, 3).map(e => "FEED: " + JSON.stringify(e));
     out.textContent = (hits.concat(feed).join("\n\n")) || "No match in map data or live feeds (" + S.items.length + " map records, " + S.feedRows.length + " feed rows loaded).";
   };
-  body.querySelectorAll(".row").forEach(b => b.onclick = () => { if (Date.now() - lastListScroll < 150) return; select(list[+b.dataset.i][0]); });
+  body.querySelectorAll(".row").forEach(b => b.onclick = () => select(list[+b.dataset.i][0]));
 }
 
 let hl = null;
@@ -592,14 +593,13 @@ $("search").onfocus = () => { if (S.snap !== 2) { preSnap = S.snap; setSnap(2); 
 $("search").onblur = () => lowerSheet();
 $("search").onkeydown = e => { if (e.key === "Enter") e.target.blur(); };
 
-let centered = false, userMoved = false;
-$("map").addEventListener("pointerdown", () => { userMoved = true; }, {passive: true});     // you have touched the map: stop auto-centring
+let centered = false;
 function locate(fly) {
   if (!navigator.geolocation) return toast("Location isn’t available in this browser.", 4000);
   navigator.geolocation.getCurrentPosition(p => {
     S.pos = [p.coords.latitude, p.coords.longitude];
     if (me) me.setLatLng(S.pos); else me = L.circleMarker(S.pos, {radius: 8, color: "#fff", weight: 3, fillColor: "#2563eb", fillOpacity: 1}).addTo(map);
-    if (fly || (!centered && !userMoved && !S.sel)) map.flyTo(S.pos, 15, {duration: .8});
+    if (fly || !centered) map.flyTo(S.pos, 15, {duration: .8});
     centered = true; renderSoon();
   }, err => toast(err && err.code === 1 ? "Location permission denied. Showing downtown Toronto." : "Couldn’t get your location.", 4000), {enableHighAccuracy: true, timeout: 10000});
 }
@@ -607,7 +607,6 @@ $("loc").onclick = () => locate(true);
 
 /* ---------- Bottom sheet (tap or drag the handle) ---------- */
 const sheet = $("sheet");
-$("body").addEventListener("scroll", () => { lastListScroll = Date.now(); }, {passive: true});
 function setSnap(i) { S.snap = i; sheet.style.setProperty("--h", SNAPS[i] * 100 + "vh"); }
 setSnap(0);
 let startY = 0, startH = 0, moved = false;
