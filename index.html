@@ -152,7 +152,7 @@ function initDots() {
   map.addSource("dots", {type: "geojson", data: EMPTY});
   map.addSource("sel", {type: "geojson", data: EMPTY});
   map.addLayer({id: "dots", type: "circle", source: "dots", paint: dotPaint()});
-  map.addLayer({id: "sel-ring", type: "circle", source: "sel", paint: {"circle-radius": 15, "circle-color": "#f59e0b", "circle-opacity": 0, "circle-stroke-width": 2.5, "circle-stroke-color": "#f59e0b"}});
+  map.addLayer({id: "sel-ring", type: "circle", source: "sel", paint: {"circle-radius": 13, "circle-color": "#f59e0b", "circle-opacity": 0, "circle-stroke-width": 2.5, "circle-stroke-color": "#f59e0b"}});
   map.addLayer({id: "sel-dot", type: "circle", source: "sel", paint: dotPaint()});     // the selected dot is drawn again on top, so it is never hidden by a neighbour
   map.on("click", onMapClick);
   map.on("mousemove", e => { map.getCanvas().style.cursor = nearestDot(e.point) ? "pointer" : ""; });
@@ -612,7 +612,7 @@ function flyAbove(lat, lon, z, sheetPx, seconds) {
 }
 function select(f) {
   S.sel = f; render(); setSnap(1);
-  flyAbove(f.lat, f.lon, Math.max(map ? map.getZoom() : 0, 16), innerHeight * SNAPS[1], .6);
+  flyAbove(f.lat, f.lon, Math.max(map ? map.getZoom() : 0, 16), innerHeight * SNAPS[1], 1.2);
   highlight(f);
   $("body").scrollTop = 0;
 }
