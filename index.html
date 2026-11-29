@@ -27,6 +27,12 @@ html{-webkit-text-size-adjust:100%}
 .dd-opt:last-child{border-bottom:0}
 .dd-opt.sel{background:var(--accent);color:#fff}
 #top.open{z-index:1002}
+.dot-icon,.ring-icon{background:none;border:0}
+.d{display:block;width:22px;height:22px;border-radius:50%;border:2px solid #fff}
+.d.wc{background:var(--wc)}
+.d.water{background:var(--water)}
+.d.closed{background:#9ca3af;opacity:.7}
+.ring{width:30px;height:30px;border:2.5px solid #f59e0b;border-radius:50%}
 .me-icon{background:none;border:0}
 .me{position:relative;width:26px;height:26px}
 .me .dot{position:absolute;inset:0;border-radius:50%;background:#007aff;border:3px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.2),0 2px 8px rgba(0,0,0,.45)}
@@ -121,7 +127,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;",
 const norm = s => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 /* ---------- Map ---------- */
-const map = L.map("map", {zoomControl: false, attributionControl: true, renderer: L.canvas({padding: 0.3, tolerance: 6})}).setView(DEFAULT, 12);
+const map = L.map("map", {zoomControl: false, attributionControl: true, }).setView(DEFAULT, 12);
 // A tile layer that also requests an extra ring of tiles beyond the screen edge
 const PaddedTiles = L.TileLayer.extend({
   _getTiledPixelBounds(center) {
@@ -130,6 +136,7 @@ const PaddedTiles = L.TileLayer.extend({
   }
 });
 new PaddedTiles("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19, attribution: "© OpenStreetMap contributors", keepBuffer: 4, updateWhenIdle: false, updateWhenZooming: false, updateInterval: 100}).addTo(map);
+map.createPane("dots").style.zIndex = 590;      // under the location dot (600), above the map
 const layer = L.layerGroup().addTo(map);
 map.on("click", () => { if (S.sel) { S.sel = null; render(); setSnap(0); } });
 let me = null;
@@ -477,15 +484,17 @@ const inCategory = f => S.filter === "all" || (S.filter === "access" ? f.access 
 const visible = () => S.items.filter(f => inCategory(f) && (!S.openOnly || openState(f) === true));
 
 /* ---------- Rendering ---------- */
+const DOT_ICONS = {};
+function dotIcon(kind, closed) {            // one shared icon per kind and state
+  const key = kind + (closed ? "x" : "");
+  return DOT_ICONS[key] || (DOT_ICONS[key] = L.divIcon({className: "dot-icon", html: `<span class="d ${kind === "water" ? "water" : "wc"}${closed ? " closed" : ""}"></span>`, iconSize: [22, 22], iconAnchor: [11, 11]}));
+}
 function drawMarkers(quiet) {
-  const pane = map.getPane("overlayPane");
+  const pane = map.getPane("dots");
   if (!quiet) { pane.style.transition = "none"; pane.style.opacity = 0; }          // start invisible…
-  layer.clearLayers();
-  const cs = getComputedStyle(document.documentElement);
-  const colour = {washroom: cs.getPropertyValue("--wc").trim(), water: cs.getPropertyValue("--water").trim()};
+  layer.clearLayers(); frontMarker = null;
   for (const f of visible()) {
-    const st = openState(f);
-    f.marker = L.circleMarker([f.lat, f.lon], {radius: 9, color: "#fff", weight: 2, fillColor: st === false ? "#9ca3af" : (colour[f.kind] || colour.washroom), fillOpacity: st === false ? .7 : 1, bubblingMouseEvents: false})
+    f.marker = L.marker([f.lat, f.lon], {icon: dotIcon(f.kind, openState(f) === false), pane: "dots", keyboard: false})
       .on("click", () => select(f)).addTo(layer);
   }
   if (!quiet) requestAnimationFrame(() => requestAnimationFrame(() => { pane.style.transition = "opacity .35s ease"; pane.style.opacity = 1; setTimeout(() => { pane.style.transition = ""; pane.style.opacity = ""; }, 450); }));   // …then fade in, then clear the effect
@@ -546,10 +555,10 @@ function render() {
   body.querySelectorAll(".row").forEach(b => b.onclick = () => select(list[+b.dataset.i][0]));
 }
 
-let hl = null;
+let hl = null, frontMarker = null;
 function highlight(f) {
   if (hl) { map.removeLayer(hl); hl = null; }
-  if (f) hl = L.circleMarker([f.lat, f.lon], {radius: 12, color: "#f59e0b", weight: 2.5, fill: false, interactive: false}).addTo(map);
+  if (f) hl = L.marker([f.lat, f.lon], {icon: L.divIcon({className: "ring-icon", html: '<div class="ring"></div>', iconSize: [30, 30], iconAnchor: [15, 15]}), pane: "dots", interactive: false, keyboard: false, zIndexOffset: 800}).addTo(map);
 }
 // Fly so the point sits in the middle of the map area that stays visible above the sheet (40 px higher than dead centre)
 function flyAbove(lat, lon, z, sheetPx, seconds) {
@@ -560,7 +569,10 @@ function flyAbove(lat, lon, z, sheetPx, seconds) {
 }
 function select(f) {
   S.sel = f; render(); setSnap(1);
-  if (f.marker) f.marker.bringToFront();                 // a selected point goes on top of any that overlap it
+  if (f.marker) {                                        // a selected point goes on top of any that overlap it
+    if (frontMarker && frontMarker !== f.marker) frontMarker.setZIndexOffset(0);
+    f.marker.setZIndexOffset(500); frontMarker = f.marker;
+  }
   flyAbove(f.lat, f.lon, Math.max(map.getZoom(), 16), innerHeight * SNAPS[1], .6);
   highlight(f);
   $("body").scrollTop = 0;
