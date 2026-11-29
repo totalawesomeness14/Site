@@ -682,7 +682,7 @@ function locate(fly) {
       if (me) me.setLngLat([S.pos[1], S.pos[0]]);
       else { const el = document.createElement("div"); el.className = "me"; el.innerHTML = '<span class="pulse"></span><span class="dot"></span>'; me = new maplibregl.Marker({element: el}).setLngLat([S.pos[1], S.pos[0]]).addTo(map); }
     }
-    if (fly || !centered) flyAbove(S.pos[0], S.pos[1], fly ? 15 : (map ? map.getZoom() : 12), sheet.offsetHeight, .8);   // the location button zooms in; the first automatic fix only moves there
+    if (fly || !centered) flyAbove(S.pos[0], S.pos[1], fly ? 14 : (map ? map.getZoom() : 12), sheet.offsetHeight, .8);   // the location button zooms in; the first automatic fix only moves there
     centered = true; renderSoon();
   }, err => toast(err && err.code === 1 ? "Location permission denied. Showing downtown Toronto." : "Couldn’t get your location.", 4000), {enableHighAccuracy: true, timeout: 10000});
 }
