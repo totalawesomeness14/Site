@@ -10,7 +10,11 @@
 <link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://services3.arcgis.com" crossorigin>
+<link rel="preconnect" href="https://tile.openstreetmap.org" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css" media="print" onload="this.media='all'">
+<script async id="mlib" src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <style>
 :root{color-scheme:light dark;--bg:#fff;--fg:#111827;--muted:#6b7280;--line:#e5e7eb;--chip:#fff;--accent:#4f46e5;--wc:#4f46e5;--water:#0284c7}
 @media (prefers-color-scheme:dark){:root{--bg:#1c1c1e;--fg:#f3f4f6;--muted:#9ca3af;--line:#3a3a3c;--chip:#2c2c2e;--accent:#818cf8;--wc:#818cf8;--water:#38bdf8}}
@@ -97,7 +101,6 @@ dl{margin:0}dt{font-size:12px;text-transform:uppercase;letter-spacing:.04em;colo
   <div id="body"></div>
 </section>
 
-<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script>
 const CKAN = "https://ckan0.cf.opendata.inter.prod-toronto.ca/api/3/action/package_show?id=";
 const SOURCES = [
@@ -124,18 +127,26 @@ const PALETTE = {light: {wc: "#4f46e5", water: "#0284c7"}, dark: {wc: "#818cf8",
 const palette = () => darkQuery.matches ? PALETTE.dark : PALETTE.light;
 const EMPTY = {type: "FeatureCollection", features: []};
 let map = null, mapReady = false, me = null;
-try {
-  map = new maplibregl.Map({
-    container: "map",
-    style: {version: 8,
-      sources: {osm: {type: "raster", tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], tileSize: 256, maxzoom: 19, attribution: "© OpenStreetMap contributors"}},
-      layers: [{id: "osm", type: "raster", source: "osm"}]},
-    center: [DEFAULT[1], DEFAULT[0]], zoom: 12, maxPitch: 0, dragRotate: false, attributionControl: false, renderWorldCopies: false
-  });
-  map.addControl(new maplibregl.AttributionControl({compact: true}), "bottom-right");
-  map.touchZoomRotate.disableRotation();
-  map.on("load", initDots);
-} catch (e) { map = null; setTimeout(() => toast("The map couldn’t start (" + (e.message || e) + "). The list still works.", 8000)); }
+function startMap() {
+  try {
+    map = new maplibregl.Map({
+      container: "map",
+      style: {version: 8,
+        sources: {osm: {type: "raster", tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], tileSize: 256, maxzoom: 19, attribution: "© OpenStreetMap contributors"}},
+        layers: [{id: "osm", type: "raster", source: "osm"}]},
+      center: [DEFAULT[1], DEFAULT[0]], zoom: 12, maxPitch: 0, dragRotate: false, attributionControl: false, renderWorldCopies: false
+    });
+    map.addControl(new maplibregl.AttributionControl({compact: true}), "bottom-right");
+    map.touchZoomRotate.disableRotation();
+    map.on("load", initDots);
+  } catch (e) { map = null; toast("The map couldn’t start (" + (e.message || e) + "). The list still works.", 8000); }
+}
+if (window.maplibregl) startMap();
+else {
+  const lib = document.getElementById("mlib");
+  lib.addEventListener("load", startMap);
+  lib.addEventListener("error", () => toast("The map couldn’t load (no connection?). The list still works.", 8000));
+}
 
 // colour/size rules for the dots (data-driven: each dot knows its kind and whether it is closed)
 const dotPaint = () => {
@@ -670,8 +681,10 @@ function lowerSheet() {                 // keyboard closed: bring the sheet back
 }
 $("proxy").addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== $("search")) lowerSheet(); }, 0));
 $("search").onfocus = () => { if (S.snap !== 2) { preSnap = S.snap; setSnap(2); } };
-$("search").onblur = () => lowerSheet();
-$("search").onkeydown = e => { if (e.key === "Enter") e.target.blur(); };
+let keepSheetUp = false;
+$("search").onblur = () => { if (keepSheetUp) { keepSheetUp = false; return; } lowerSheet(); };
+// Pressing Search closes the keyboard but leaves the sheet up so the results stay in view
+$("search").onkeydown = e => { if (e.key === "Enter") { keepSheetUp = true; e.target.blur(); } };
 
 let centered = false;
 function locate(fly) {
