@@ -116,7 +116,7 @@ const themeMeta = document.querySelector('meta[name="theme-color"]');
 const syncTheme = () => themeMeta.setAttribute("content", matchMedia("(prefers-color-scheme: dark)").matches ? "#1c1c1e" : "#ffffff");
 syncTheme();
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncTheme);
-const S = {shown: [], openOnly: false, feedRows: [], unmatched: [], items: [], filter: "all", q: "", pos: null, sel: null, snap: 0};
+const S = {byDist: [], shown: [], openOnly: false, feedRows: [], unmatched: [], items: [], filter: "all", q: "", pos: null, sel: null, snap: 0};
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const norm = s => s.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -172,7 +172,7 @@ function initDots() {
   map.on("click", onMapClick);
   map.on("mousemove", e => { map.getCanvas().style.cursor = nearestDot(e.point) ? "pointer" : ""; });
   mapReady = true;
-  if (S.items.length) { drawMarkers(); if (S.sel) highlight(S.sel); }
+  if (S.items.length) { setPins(); applyFilter(); if (S.sel) highlight(S.sel); }
 }
 // the dot closest to a tap, within a finger-sized area
 function nearestDot(pt) {
@@ -183,7 +183,7 @@ function nearestDot(pt) {
     const q = map.project(h.geometry.coordinates), d = (q.x - pt.x) ** 2 + (q.y - pt.y) ** 2;
     if (d < bd) { bd = d; best = h; }
   }
-  return best && S.shown[best.properties.i];
+  return best && S.items[best.properties.i];
 }
 function onMapClick(e) {
   const f = nearestDot(e.point);
@@ -421,12 +421,13 @@ async function load() {
   sourceNote += " " + w + " washrooms, " + d + " drinking water.";
   markDuplicates(items);
   S.items = items;
+  updateDistances();
   // Wait a moment for the statuses so the first draw already has them; if they are slow, draw now and update quietly later
   const early = await Promise.race([statusP, new Promise(r => setTimeout(() => r(null), 2500))]);
-  if (early) { applyStatuses(early); drawMarkers(); render(); }
+  if (early) { applyStatuses(early); setPins(); applyFilter(); render(); }
   else {
-    drawMarkers(); render();
-    statusP.then(r => { applyStatuses(r); drawMarkers(true); renderSoon(); });
+    setPins(); applyFilter(); render();
+    statusP.then(r => { applyStatuses(r); setPins(true); renderSoon(); });
   }
 }
 $("toast").onclick = () => { if ($("toast").textContent.includes("retry")) load(); else toast(""); };   // tap any other message to dismiss it
@@ -528,6 +529,10 @@ function updated(f) {
 }
 
 /* ---------- Helpers ---------- */
+function updateDistances() {                 // called when the places load and when your GPS position changes, never while typing
+  for (const f of S.items) f.d = dist(f);
+  S.byDist = S.items.slice().sort((a, b) => a.d - b.d);
+}
 function dist(f) {
   const [la, lo] = S.pos || DEFAULT, r = Math.PI / 180;
   const a = Math.sin((f.lat - la) * r / 2) ** 2 + Math.cos(la * r) * Math.cos(f.lat * r) * Math.sin((f.lon - lo) * r / 2) ** 2;
@@ -542,10 +547,16 @@ const inCategory = f => S.filter === "all" || (S.filter === "access" ? f.access 
 const visible = () => S.items.filter(f => inCategory(f) && (!S.openOnly || openState(f) === true));
 
 /* ---------- Rendering ---------- */
-function drawMarkers(quiet) {
+// All places are sent to the map once. Filters only hide/show them on the GPU, so tapping a filter rebuilds nothing.
+let _pinSig = "";
+const stateSig = () => S.items.map(f => { const st = openState(f); return st === true ? "1" : st === false ? "0" : "2"; }).join("");   // what each pin currently looks like
+function setPins(quiet) {
   if (!mapReady) return;                                   // the map calls this again as soon as it has loaded
-  const items = S.shown = visible();
-  const data = {type: "FeatureCollection", features: items.map((f, i) => ({type: "Feature", geometry: {type: "Point", coordinates: [f.lon, f.lat]}, properties: {i, kind: f.kind, closed: openState(f) === false ? 1 : 0}}))};
+  _pinSig = stateSig();
+  const data = {type: "FeatureCollection", features: S.items.map((f, i) => {
+    const st = openState(f);
+    return {type: "Feature", geometry: {type: "Point", coordinates: [f.lon, f.lat]}, properties: {i, kind: f.kind, closed: st === false ? 1 : 0, open: st === true ? 1 : 0, bottle: f.bottle ? 1 : 0, access: f.access ? 1 : 0}};
+  })};
   if (!quiet) {                                            // start invisible…
     for (const k of ["circle-opacity", "circle-stroke-opacity"]) { map.setPaintProperty("dots", k + "-transition", {duration: 0}); map.setPaintProperty("dots", k, 0); }
   }
@@ -554,6 +565,38 @@ function drawMarkers(quiet) {
     const p = dotPaint();
     for (const k of ["circle-opacity", "circle-stroke-opacity"]) { map.setPaintProperty("dots", k + "-transition", {duration: 350}); map.setPaintProperty("dots", k, p[k]); }
   }));
+}
+function applyFilter() {
+  if (!mapReady) return;
+  const c = [];
+  if (S.filter === "washroom" || S.filter === "water") c.push(["==", ["get", "kind"], S.filter]);
+  else if (S.filter === "bottle") c.push(["==", ["get", "bottle"], 1]);
+  else if (S.filter === "access") c.push(["==", ["get", "access"], 1]);
+  if (S.openOnly) c.push(["==", ["get", "open"], 1]);
+  map.setFilter("dots", c.length ? ["all", ...c] : null);
+}
+// Back on the tab: only touch the pins if some place has actually changed between open and closed
+function refreshIfStale() {
+  if (!mapReady || stateSig() === _pinSig) return;
+  setPins(true);
+  if (!S.sel) render();
+}
+
+function fillDebug() {
+  const box = $("dbgbody");
+  box.innerHTML = `<p>Feed entries with no match (${S.unmatched.length}):<br>${S.unmatched.slice(0, 25).map(esc).join("<br>")}</p>
+    <p><input id="dbgq" placeholder="Type a place name to inspect" style="width:100%;height:40px;padding:0 10px;font-size:16px"></p>
+    <pre id="dbgout" style="white-space:pre-wrap;word-break:break-word;font-size:11px"></pre>
+    <p>Sample map records:<br>${S.items.slice(0, 4).map(f => esc((f.assetId || "no asset id") + " | " + (f.nameKeys.join(" / ") || f.name))).join("<br>")}</p>`;
+  const dq = $("dbgq");
+  dq.oninput = () => {
+    const q = norm(dq.value);
+    const out = $("dbgout");
+    if (q.length < 3) { out.textContent = ""; return; }
+    const hits = S.items.filter(f => norm(JSON.stringify(f.props)).includes(q)).slice(0, 3).map(f => "MAP: " + JSON.stringify(f.props));
+    const feed = S.feedRows.filter(e => norm(JSON.stringify(e)).includes(q)).slice(0, 3).map(e => "FEED: " + JSON.stringify(e));
+    out.textContent = (hits.concat(feed).join("\n\n")) || "No match in map data or live feeds (" + S.items.length + " map records, " + S.feedRows.length + " feed rows loaded).";
+  };
 }
 
 function render() {
@@ -566,7 +609,7 @@ function render() {
     const apple = `https://maps.apple.com/?daddr=${f.lat},${f.lon}&dirflg=w`;
     body.innerHTML = `<div class="detail">
       <button class="back" id="back">‹ Back to list</button>
-      <div class="sub">${icon(f)} ${kindLabel(f)} · ${fmt(dist(f))} away</div>
+      <div class="sub">${icon(f)} ${kindLabel(f)} · ${fmt(f.d)} away</div>
       <h2>${esc(f.name)}</h2>
       ${openPill(f)} ${pill(f.status)} ${f.bottle ? '<span class="pill green">🚰 Bottle refill</span>' : ""} ${f.access ? '<span class="pill green">♿ Accessible</span>' : ""}
       <div class="btns"><a class="btn" href="${apple}">Directions</a>
@@ -585,29 +628,22 @@ function render() {
   }
   highlight(null);
   const q = S.q.toLowerCase();
-  const list = visible()
-    .filter(f => !q || `${f.name} ${f.address || ""} ${f.details || ""}`.toLowerCase().includes(q))
-    .map(f => [f, dist(f)]).sort((a, b) => a[1] - b[1]).slice(0, 100);
+  const list = [];
+  for (const f of S.byDist) {
+    if (!inCategory(f) || (S.openOnly && openState(f) !== true)) continue;
+    if (q && !(f._s || (f._s = `${f.name} ${f.address || ""} ${f.details || ""}`.toLowerCase())).includes(q)) continue;
+    list.push([f, f.d]);
+    if (list.length >= 100) break;
+  }
   body.innerHTML = list.length ? list.map(([f, d], i) => `
     <button class="row" data-i="${i}">
       <div class="ic ${kindClass(f)}">${icon(f)}</div>
       <div class="tx"><div class="nm">${esc(f.name)}</div><div class="sub">${esc(f.address || kindLabel(f))}</div>${f.dup ? `<div class="sub" style="color:var(--fg);opacity:.85">${esc(whereLabel(f))}</div>` : ""}${openPill(f)} ${pill(f.status)}${f.bottle ? ' <span class="pill green">🚰 Bottle refill</span>' : ""}${f.access ? " ♿" : ""}${updated(f) ? `<div class="sub" style="font-size:12px">Updated ${esc(updated(f))}</div>` : ""}</div>
       <div class="dist">${fmt(d)}</div></button>`).join("") + `<div class="foot">${esc(sourceNote)} Map © OpenStreetMap contributors.
-      <details><summary>Debug info</summary>
-      <p>Feed entries with no match (${S.unmatched.length}):<br>${S.unmatched.slice(0, 25).map(esc).join("<br>")}</p>
-      <p><input id="dbgq" placeholder="Type a place name to inspect" style="width:100%;height:40px;padding:0 10px;font-size:16px"></p>
-      <pre id="dbgout" style="white-space:pre-wrap;word-break:break-word;font-size:11px"></pre>
-      <p>Sample map records:<br>${S.items.slice(0, 4).map(f => esc((f.assetId || "no asset id") + " | " + (f.nameKeys.join(" / ") || f.name))).join("<br>")}</p></details></div>`
+      <details id="dbg"><summary>Debug info</summary><div id="dbgbody"></div></details></div>`
     : `<div class="empty">${S.items.length ? "No matches." : "Loading…"}</div>`;
-  const dq = $("dbgq");
-  if (dq) dq.oninput = () => {
-    const q = norm(dq.value);
-    const out = $("dbgout");
-    if (q.length < 3) { out.textContent = ""; return; }
-    const hits = S.items.filter(f => norm(JSON.stringify(f.props)).includes(q)).slice(0, 3).map(f => "MAP: " + JSON.stringify(f.props));
-    const feed = S.feedRows.filter(e => norm(JSON.stringify(e)).includes(q)).slice(0, 3).map(e => "FEED: " + JSON.stringify(e));
-    out.textContent = (hits.concat(feed).join("\n\n")) || "No match in map data or live feeds (" + S.items.length + " map records, " + S.feedRows.length + " feed rows loaded).";
-  };
+  const dbg = $("dbg");
+  if (dbg) dbg.addEventListener("toggle", () => { if (dbg.open) fillDebug(); });     // built only when you open it
   body.querySelectorAll(".row").forEach(b => b.onclick = () => select(list[+b.dataset.i][0]));
 }
 
@@ -647,7 +683,7 @@ $("catMenu").onclick = e => {
   S.filter = o.dataset.k; S.sel = null;
   $("catLabel").textContent = FILTERS.find(([k]) => k === S.filter)[1];
   $("catMenu").querySelectorAll(".dd-opt").forEach(x => x.classList.toggle("sel", x === o));
-  setMenu(false); drawMarkers(); render();
+  setMenu(false); applyFilter(); render();
 };
 document.addEventListener("click", e => { if (!$("catMenu").hidden && !e.target.closest(".dd")) setMenu(false); });
 $("openChip").onclick = e => {
@@ -656,7 +692,7 @@ $("openChip").onclick = e => {
   S.openOnly = !S.openOnly;                          // on/off, combines with the selected category
   b.classList.toggle("on", S.openOnly);
   b.setAttribute("aria-pressed", S.openOnly);
-  drawMarkers(); render();
+  applyFilter(); render();
 };
 $("search").oninput = e => { S.q = e.target.value; S.sel = null; $("clear").hidden = !e.target.value; render(); };
 const keepKeyboard = e => e.preventDefault();            // tapping × must not close the keyboard
@@ -692,6 +728,7 @@ function locate(fly) {
   if (!navigator.geolocation) return toast("Location isn’t available in this browser.", 4000);
   navigator.geolocation.getCurrentPosition(p => {
     S.pos = [p.coords.latitude, p.coords.longitude];
+    updateDistances();
     if (map) {
       if (me) me.setLngLat([S.pos[1], S.pos[0]]);
       else { const el = document.createElement("div"); el.className = "me"; el.innerHTML = '<span class="pulse"></span><span class="dot"></span>'; me = new maplibregl.Marker({element: el}).setLngLat([S.pos[1], S.pos[0]]).addTo(map); }
@@ -724,7 +761,7 @@ $("handle").addEventListener("pointerup", () => {
   setSnap(SNAPS.reduce((b, v, i) => Math.abs(v - frac) < Math.abs(SNAPS[b] - frac) ? i : b, 0));
 });
 
-document.addEventListener("visibilitychange", () => { if (!document.hidden) { drawMarkers(); if (!S.sel) render(); } });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshIfStale(); });
 darkQuery.addEventListener("change", applyTheme);
 load(); locate(false);
 </script>
