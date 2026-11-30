@@ -684,8 +684,8 @@ $("proxy").addEventListener("blur", () => setTimeout(() => { if (document.active
 $("search").onfocus = () => { if (S.snap !== 2) { preSnap = S.snap; setSnap(2); } };
 let keepSheetUp = false;
 $("search").onblur = () => { if (keepSheetUp) { keepSheetUp = false; return; } lowerSheet(); };
-// Pressing Search closes the keyboard but leaves the sheet up so the results stay in view
-$("search").onkeydown = e => { if (e.key === "Enter") { keepSheetUp = true; e.target.blur(); } };
+// Pressing Search closes the keyboard; with something typed the sheet stays up so the results stay in view
+$("search").onkeydown = e => { if (e.key === "Enter") { keepSheetUp = !!e.target.value.trim(); e.target.blur(); } };   // empty search: the sheet comes back down
 
 let centered = false;
 function locate(fly) {
