@@ -195,7 +195,7 @@ function nearestDot(pt) {
 function onMapClick(e) {
   const f = nearestDot(e.point);
   if (f) select(f);
-  else if (S.sel) { S.sel = null; render(); setSnap(0); }
+  else if (S.sel) closeDetail();
 }
 // dark mode: invert the street tiles (keeping hues) and recolour the dots
 function applyTheme() {
@@ -761,7 +761,7 @@ function render() {
         ${f.details ? `<dt>Where</dt><dd>${esc(f.details)}</dd>` : ""}
         ${f.extras.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}
       </dl></div>`;
-    $("back").onclick = () => { S.sel = null; render(); setSnap(0); };
+    $("back").onclick = closeDetail;
     return;
   }
   highlight(null);
@@ -796,7 +796,13 @@ function flyAbove(lat, lon, z, sheetPx, seconds) {
   const bottom = Math.min(sheetPx + 80, Math.max(0, H - top - 120));
   map.flyTo({center: [lon, lat], zoom: z, duration: seconds * 1000, padding: {top, bottom, left: 0, right: 0}, essential: true});
 }
+function closeDetail() {
+  S.sel = null; render();
+  setSnap(S.snapBefore == null ? 0 : S.snapBefore);
+  S.snapBefore = null;
+}
 function select(f) {
+  if (!S.sel) S.snapBefore = S.snap;                    // the height to come back to
   S.sel = f; render();
   sheet.classList.add("rise"); setSnap(1);                 // rises slowly
   setTimeout(() => sheet.classList.remove("rise"), 800);
@@ -917,7 +923,8 @@ $("handle").addEventListener("pointerup", () => {
 
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshIfStale(); });
 darkQuery.addEventListener("change", applyTheme);
-load(); locate(false);
+load();
+setTimeout(() => locate(false), 500);       // ask for the location half a second after the site opens
 </script>
 </body>
 </html>
