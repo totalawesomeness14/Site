@@ -276,11 +276,23 @@ const LIVE_STATUS = "https://www.toronto.ca/data/parks/live/washroom_allupdates.
 let sourceNote = "";
 
 // The City's own map layer: washrooms + drinking water, always current.
-async function loadArcGIS() {
+// The layer's places barely change, so a saved copy is used without asking the City again for up to 12 hours
+const LAYER_KEY = "wf-layer-v1", LAYER_FRESH_MS = 12 * 3600e3;
+const hashStr = str => { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return String(h); };
+function readLayerCache() {
+  try { const c = JSON.parse(localStorage.getItem(LAYER_KEY)); if (c && c.t && Array.isArray(c.f) && c.f.length) return c; } catch (e) {}
+  return null;
+}
+function writeLayerCache(slim, hash) { try { localStorage.setItem(LAYER_KEY, JSON.stringify({t: Date.now(), h: hash, f: slim})); } catch (e) {} }
+// keep only what the page uses: where each place is and its non-empty fields
+const slimFeatures = feats => feats.map(f => ({geometry: {coordinates: f.geometry && f.geometry.coordinates}, properties: Object.fromEntries(Object.entries(f.properties || {}).filter(([, v]) => v != null && v !== ""))}));
+const itemsFromFeatures = feats => feats.map((f, i) => toItem(f, "auto", i)).filter(Boolean);
+
+async function fetchLayerFeatures() {
   const feats = [];
   for (let offset = 0, n = 0; n < 15; n++) {
     const url = ARC + "?where=1%3D1&outFields=*&outSR=4326&f=geojson&resultOffset=" + offset + "&resultRecordCount=2000";
-    const r = await fetch(url + "&_=" + Date.now());
+    const r = await fetch(url);
     if (!r.ok) throw new Error("HTTP " + r.status);
     const gj = await r.json();
     if (gj.error) throw new Error(gj.error.message || "ArcGIS error");
@@ -289,9 +301,21 @@ async function loadArcGIS() {
     if (!page.length || !(gj.exceededTransferLimit || (gj.properties && gj.properties.exceededTransferLimit))) break;
     offset += page.length;
   }
-  const items = feats.map((f, i) => toItem(f, "auto", i)).filter(Boolean);
-  if (!items.length) throw new Error("no features");
-  return items;
+  if (!feats.length) throw new Error("no features");
+  return slimFeatures(feats);
+}
+// A saved copy older than 12 hours is shown straight away and refreshed in the background; the screen only changes if something differs
+async function refreshLayer(prevHash) {
+  try {
+    const slim = await fetchLayerFeatures();
+    const hash = hashStr(JSON.stringify(slim));
+    writeLayerCache(slim, hash);                           // resets the 12-hour clock either way
+    if (hash === prevHash) return;
+    const items = itemsFromFeatures(slim);
+    markDuplicates(items); S.items = items; updateDistances();
+    if (S.lastStatus) applyStatuses(S.lastStatus);
+    setPins(true); applyFilter(); renderSoon();
+  } catch (e) { /* keep the saved copy */ }
 }
 
 const PARTIAL = /\b(east|west|north|south|men|women|male|female|girls|boys|accessible|universal|stall|stalls|sink|sinks|one|single|partial|some|except|only|upper|lower|left|right|side)\b/i;
@@ -314,7 +338,7 @@ async function portalRows(src) {
   const keysOf = fs => Object.keys((fs[0] || {}).properties || {}).slice(0, 10).join(",");
   // 1) the copy kept on this site (small, same origin, refreshed from the portal by the GitHub workflow)
   try {
-    const r = await fetch(src.file + "?_=" + Math.floor(Date.now() / 300000));
+    const r = await fetch(src.file, {cache: "no-cache"});
     if (!r.ok) throw new Error("HTTP " + r.status);
     const modified = r.headers.get("last-modified");
     const fs = (await r.json()).features || [];
@@ -354,6 +378,7 @@ function fetchStatuses() {
 }
 // Attach the statuses to the places (no drawing here: the caller draws once afterwards)
 function applyStatuses(results) {
+  S.lastStatus = results;
   const notes = [];
   S.unmatched = []; S.feedRows = [];
   const clean = v => (v == null || String(v).trim().toLowerCase() === "none") ? "" : String(v).trim();
@@ -413,9 +438,20 @@ async function load() {
   toast("Loading…");
   const statusP = fetchStatuses();          // runs alongside the map-data download
   const why = [];
-  let items = [];
-  try { items = await loadArcGIS(); sourceNote = "Live from the City’s washroom & drinking water layer."; }
-  catch (e) { why.push("City layer → " + e.message); }
+  let items = [], stale = false;
+  const cached = readLayerCache();
+  if (cached) {
+    items = itemsFromFeatures(cached.f);
+    stale = Date.now() - cached.t > LAYER_FRESH_MS;
+    if (items.length) sourceNote = "Saved copy of the City’s washroom & drinking water layer (" + new Date(cached.t).toLocaleString("en-CA", {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"}) + ").";
+  }
+  if (!items.length) {
+    try {
+      const slim = await fetchLayerFeatures();
+      writeLayerCache(slim, hashStr(JSON.stringify(slim)));
+      items = itemsFromFeatures(slim); sourceNote = "Live from the City’s washroom & drinking water layer.";
+    } catch (e) { why.push("City layer → " + e.message); }
+  }
   if (!items.length) {
     const failed = [];
     const parts = await Promise.all(SOURCES.map(s => loadKind(s).catch(e => { failed.push(s.kind === "water" ? "drinking water" : "washroom"); why.push(s.kind + " → " + e.message); return []; })));
@@ -436,6 +472,7 @@ async function load() {
     setPins(); applyFilter(); render();
     statusP.then(r => { applyStatuses(r); setPins(true); renderSoon(); });
   }
+  if (cached && stale) refreshLayer(cached.h);
 }
 $("toast").onclick = () => { if ($("toast").textContent.includes("retry")) load(); else toast(""); };   // tap any other message to dismiss it
 let _toastTimer = 0;
@@ -843,7 +880,7 @@ function locate(fly) {
       if (me) me.setLngLat([S.pos[1], S.pos[0]]);
       else { const el = document.createElement("div"); el.className = "me"; el.innerHTML = '<span class="pulse"></span><span class="dot"></span>'; me = new maplibregl.Marker({element: el}).setLngLat([S.pos[1], S.pos[0]]).addTo(map); }
     }
-    if (fly || (!centered && Date.now() - lastListScroll > 2000)) flyAbove(S.pos[0], S.pos[1], fly ? 13 : (map ? map.getZoom() : 12), sheet.offsetHeight, .8);   // the location button zooms in; the first automatic fix only moves there
+    if (fly || (!centered && Date.now() - lastListScroll > 2000)) flyAbove(S.pos[0], S.pos[1], fly ? 13 : (map ? map.getZoom() : 12), sheet.offsetHeight, fly ? .8 : 2.4);   // the location button zooms in; the first automatic fix only moves there
     centered = true; renderSoon();
   }, err => { if (err && err.code === 1) $("loc").classList.remove("on"); toast(err && err.code === 1 ? "Location permission denied. Showing downtown Toronto." : "Couldn’t get your location.", 4000); }, {enableHighAccuracy: true, timeout: 10000});
 }
