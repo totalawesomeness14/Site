@@ -511,6 +511,87 @@ function openStateRaw(f) {
   if (outOfSeason || wrongDay || /closed/.test(t)) return false;
   return null;
 }
+
+/* ---------- Today's hours (or the next opening) for the detail page ---------- */
+const FULL_DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const FULL_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+function fmtClock(mins) {
+  mins = ((mins % 1440) + 1440) % 1440;
+  const h24 = Math.floor(mins / 60), m = mins % 60;
+  return (h24 % 12 || 12) + (m ? ":" + String(m).padStart(2, "0") : "") + " " + (h24 >= 12 ? "p.m." : "a.m.");
+}
+function torontoDay(offset) {               // weekday and month, `offset` days from today (Toronto time)
+  const p = TORONTO_FMT.formatToParts(new Date(Date.now() + offset * 86400000));
+  const g = t => p.find(x => x.type === t).value;
+  return {day: DAYS.indexOf(g("weekday").toLowerCase().slice(0, 3)), month: +g("month") - 1};
+}
+// the times a place is open on a given weekday and month, from its posted hours
+function windowsOn(text, day, month) {
+  const t = text.toLowerCase().replace(/noon/g, "12 p.m.").replace(/midnight/g, "12 a.m.");
+  const out = [];
+  for (const seg of t.split(/[;\n|]/)) {
+    if (seasonOK(seg, month) === false || !dayOK(seg, day)) continue;
+    if (/24\s*(hours|hrs)|24\s*\/\s*7|all day|always open/.test(seg)) { out.push({all: true}); continue; }
+    const re = new RegExp(TIME_RE.source, "gi"); let m;
+    while ((m = re.exec(seg))) {
+      const eH = +m[4] % 12, sH = +m[1] % 12, ePM = m[6] === "p";
+      let sPM = m[3] ? m[3] === "p" : (sH <= eH ? ePM : !ePM);
+      if (sH === 0 && !sPM && ePM) sPM = true;
+      out.push({start: (sH + (sPM ? 12 : 0)) * 60 + (+m[2] || 0), end: (eH + (ePM ? 12 : 0)) * 60 + (+m[5] || 0)});
+    }
+  }
+  return out;
+}
+function nextOpening(text) {                // "tomorrow at 9 a.m.", "Monday at 9 a.m.", "in April", or null
+  for (let i = 1; i <= 14; i++) {
+    const d = torontoDay(i), w = windowsOn(text, d.day, d.month);
+    if (!w.length) continue;
+    const first = w.slice().sort((a, b) => (a.all ? -1 : b.all ? 1 : a.start - b.start))[0];
+    return (i === 1 ? "tomorrow" : FULL_DAYS[d.day]) + (first.all ? " (open 24 hours)" : " at " + fmtClock(first.start));
+  }
+  const now = torontoNow();
+  for (let k = 1; k <= 12; k++) {           // nothing for two weeks: look for the start of the season
+    const m = (now.month + k) % 12;
+    if (windowsOn(text, 0, m).length || windowsOn(text, 3, m).length || windowsOn(text, 6, m).length) return "in " + FULL_MONTHS[m];
+  }
+  return null;
+}
+// lines for the Hours row, or null when the posted hours can't be understood (then the original text is shown)
+function hoursSummary(f) {
+  const raw = f.hours; if (!raw) return null;
+  const now = torontoNow();
+  const today = windowsOn(raw, now.day, now.month);
+  const label = ws => ws.map(w => w.all ? "Open 24 hours" : fmtClock(w.start) + " to " + fmtClock(w.end)).join(" & ");
+  const cityClosed = f.live && liveClosed(f.live);
+  const seasonClosed = cityClosed ? /season/i.test(f.live.reason) : offSeason(f);
+  if (today.length && !seasonClosed) {
+    if (cityClosed) return ["Normally today: " + label(today)];
+    const lines = ["Today: " + label(today)];
+    const isOpen = today.some(w => w.all || (w.end > w.start ? now.mins >= w.start && now.mins < w.end : now.mins >= w.start || now.mins < w.end));
+    if (!isOpen) {
+      const later = today.filter(w => !w.all && w.start > now.mins).sort((a, b) => a.start - b.start)[0];
+      if (later) lines.push("Closed now · opens at " + fmtClock(later.start));
+      else { const n = nextOpening(raw); lines.push("Closed now" + (n ? " · opens " + n : "")); }
+    }
+    return lines;
+  }
+  const n = nextOpening(raw);
+  if (seasonClosed) {
+    // when the CITY says closed for the season, year-round posted hours say nothing about the reopening date; only a seasonal range does
+    const when = cityClosed && n && !/^in /.test(n) ? null : n;
+    return ["Closed for the season"].concat(when ? ["Opens " + when] : []);
+  }
+  if (!n && !/closed/i.test(raw)) return null;              // not something we understand
+  return ["Closed today"].concat(n ? ["Opens " + n] : []);
+}
+function hoursBlock(f) {
+  if (!f.hours) return "";
+  const lines = hoursSummary(f);
+  const body = lines ? lines.map(esc).join("<br>") : esc(f.hours).replace(/; /g, "<br>");
+  const note = lines && !f.live ? '<dd class="sub">Worked out from the listed hours (Toronto time).</dd>' : "";
+  return `<dt>Hours</dt><dd>${body}</dd>${note}`;
+}
+
 const openPill = f => {
   const L = f.live;
   if (L && liveClosed(L)) return '<span class="pill red">' + (/season/i.test(L.reason) ? 'Closed for the season' : 'Closed') + '</span>';
@@ -639,7 +720,7 @@ function render() {
         ${f.address ? `<dt>Address</dt><dd>${esc(f.address)}</dd>` : ""}
         ${statusNote(f) ? `<dt>City status update</dt><dd>${esc(statusNote(f))}</dd>` : ""}
         ${updated(f) ? `<dt>Status last updated</dt><dd>${esc(updated(f))}</dd>` : ""}
-        ${f.hours ? `<dt>Hours</dt><dd>${esc(f.hours).replace(/; /g, "<br>")}</dd>${(f.live || openState(f) === null) ? "" : `<dd class="sub">Open/closed is worked out from the listed hours (Toronto time).</dd>`}` : ""}
+        ${hoursBlock(f)}
         ${f.details ? `<dt>Where</dt><dd>${esc(f.details)}</dd>` : ""}
         ${f.extras.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}
       </dl></div>`;
@@ -682,7 +763,7 @@ function select(f) {
   S.sel = f; render();
   sheet.classList.add("rise"); setSnap(1);                 // rises slowly
   setTimeout(() => sheet.classList.remove("rise"), 800);
-  flyAbove(f.lat, f.lon, Math.max(map ? map.getZoom() : 0, 15), innerHeight * SNAPS[1], 1.2);
+  flyAbove(f.lat, f.lon, Math.max(map ? map.getZoom() : 0, 14), innerHeight * SNAPS[1], 1.2);
   highlight(f);
   $("body").scrollTop = 0;
 }
@@ -762,7 +843,7 @@ function locate(fly) {
       if (me) me.setLngLat([S.pos[1], S.pos[0]]);
       else { const el = document.createElement("div"); el.className = "me"; el.innerHTML = '<span class="pulse"></span><span class="dot"></span>'; me = new maplibregl.Marker({element: el}).setLngLat([S.pos[1], S.pos[0]]).addTo(map); }
     }
-    if (fly || (!centered && Date.now() - lastListScroll > 2000)) flyAbove(S.pos[0], S.pos[1], fly ? 14 : (map ? map.getZoom() : 12), sheet.offsetHeight, .8);   // the location button zooms in; the first automatic fix only moves there
+    if (fly || (!centered && Date.now() - lastListScroll > 2000)) flyAbove(S.pos[0], S.pos[1], fly ? 13 : (map ? map.getZoom() : 12), sheet.offsetHeight, .8);   // the location button zooms in; the first automatic fix only moves there
     centered = true; renderSoon();
   }, err => { if (err && err.code === 1) $("loc").classList.remove("on"); toast(err && err.code === 1 ? "Location permission denied. Showing downtown Toronto." : "Couldn’t get your location.", 4000); }, {enableHighAccuracy: true, timeout: 10000});
 }
