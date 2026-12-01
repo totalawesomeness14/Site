@@ -223,7 +223,7 @@ function toItem(f, kind, i) {
   const find = keys => { for (const w of keys) for (const k in props) if (norm(k) === w) return props[k]; return null; };
   const address = find(["address", "streetaddress"]);
   const hourKey = Object.keys(props).find(k => norm(k).includes("hour"));
-  const used = new Set(["name","assetname","facilityname","locationname","parkname","location","address","streetaddress","locationdetails","description","status","alert","statusmessage","servicealert","category","alternativename","assetid","url","website","link","id","objectid","latitude","longitude","lat","lng","lon","x","y","geometry","ward","wardname","wardno","wardnumber","wardid"]);
+  const used = new Set(["name","assetname","facilityname","locationname","parkname","location","address","streetaddress","locationdetails","description","status","alert","statusmessage","servicealert","category","alternativename","assetid","url","website","link","id","objectid","latitude","longitude","lat","lng","lon","x","y","geometry","source","ward","wardname","wardno","wardnumber","wardid"]);
   const negative = v => ["no","false","0","n","none","n/a"].includes(v.toLowerCase()) || v.toLowerCase().startsWith("not");
   if (decide) {
     const hay = Object.entries(props).filter(([k]) => /type|categ|class/i.test(k)).map(([, v]) => v).join(" ").toLowerCase();
@@ -571,7 +571,7 @@ function hoursSummary(f) {
     if (!isOpen) {
       const later = today.filter(w => !w.all && w.start > now.mins).sort((a, b) => a.start - b.start)[0];
       if (later) lines.push("Closed now · opens at " + fmtClock(later.start));
-      else { const n = nextOpening(raw); lines.push("Closed now" + (n ? " · opens " + n : "")); }
+      else { const n = nextOpening(raw); return ["Closed now" + (n ? " · opens " + n : "")]; }     // closed for the day: only say when it opens next
     }
     return lines;
   }
