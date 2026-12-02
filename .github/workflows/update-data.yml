@@ -2,7 +2,7 @@ name: Update status data
 on:
   workflow_dispatch:
   schedule:
-    - cron: "15 */6 * * *"
+    - cron: "17 */6 * * *"
 permissions:
   contents: write
 concurrency:
@@ -17,31 +17,57 @@ jobs:
         run: |
           mkdir -p data
           CKAN="https://ckan0.cf.opendata.inter.prod-toronto.ca/api/3/action"
-          # keep only the columns the page uses, and drop the map shapes (the page gets locations from the City's map layer)
+          UA="Mozilla/5.0 (compatible; WashroomFinderBot)"
+          get() { curl -fsSL --retry 3 --retry-delay 5 -A "$UA" "$@"; }
+
+          # keep only the columns the page uses (no map shapes) and say what was saved
           trim() {
-            python3 -c 'import json,sys;K=["ASSET_ID","AssetID","AssetName","ALTERNATIVE_NAME","Status","Reason","Comments","PostedDate"];d=json.load(open("cand.json"));json.dump({"features":[{"properties":{k:p[k] for k in K if p.get(k) not in (None,"None","")}} for p in [(f.get("properties") or {}) for f in d["features"]]]},open("data/"+sys.argv[1]+".geojson","w"),separators=(",",":"))' "$1"
+          python3 - "$1" <<'PY'
+          import json, sys
+          K = ["ASSET_ID", "AssetID", "AssetName", "ALTERNATIVE_NAME", "Status", "Reason", "Comments", "PostedDate"]
+          d = json.load(open("cand.json"))
+          feats = [{"properties": {k: p[k] for k in K if p.get(k) not in (None, "None", "")}} for p in ((f.get("properties") or {}) for f in d["features"])]
+          if not feats:
+              sys.exit("no features in the downloaded file")
+          json.dump({"features": feats}, open("data/" + sys.argv[1] + ".geojson", "w"), separators=(",", ":"))
+          newest = max((f["properties"].get("PostedDate") or "") for f in feats)
+          print("  " + sys.argv[1] + ": " + str(len(feats)) + " places, newest status posted " + newest)
+          PY
           }
+
           # grab <output name> <required property or ""> <dataset slug>
           grab() {
             out=$1; need=$2; slug=$3
             echo "Trying $slug"
-            curl -fsSL "$CKAN/package_show?id=$slug" -o meta.json || return 1
-            jq -r '.result.resources[] | "\(.format) | \(.name)"' meta.json
+            get "$CKAN/package_show?id=$slug" -o meta.json || { echo "  could not reach the portal for $slug"; return 1; }
+            jq -r '.result.resources[] | "  file: \(.format) | \(.name)"' meta.json
             jq -r '[.result.resources[] | select((.format|ascii_downcase)=="geojson")] | sort_by(((.name // "")|contains("4326"))|not) | .[].url' meta.json > urls.txt
             while read -r url; do
               [ -n "$url" ] || continue
-              curl -fsSL "$url" -o cand.json || continue
+              get "$url" -o cand.json || { echo "  download failed: $url"; continue; }
               if jq -e --arg need "$need" '(.features | length) > 0 and ($need == "" or ([.features[].properties | has($need)] | any))' cand.json > /dev/null; then
-                trim "$out"; echo "Saved $out from $url"; return 0
+                trim "$out" && { echo "  saved $out from $url"; return 0; }
+              else
+                echo "  skipped $url (no features or no $need column)"
               fi
-              echo "Skipped $url (no features or no $need column)"
             done < urls.txt
             return 1
           }
-          grab washroom Status washroom-facilities || echo "washroom download failed"
-          grab water Status parks-drinking-fountains || echo "water download failed"
+
+          FAILED=0
+          grab washroom Status washroom-facilities || { echo "::error::washroom data could not be updated"; FAILED=1; }
+          grab water Status parks-drinking-fountains || { echo "::error::drinking water data could not be updated"; FAILED=1; }
+
+          # a small file that changes on every run, so you can see the job is alive
+          {
+            echo "last run: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "run: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            [ "$FAILED" = 0 ] && echo "result: ok" || echo "result: FAILED, see the run"
+          } > data/last-run.txt
           ls -l data
+          [ "$FAILED" = 0 ] || exit 1
       - name: Commit if changed
+        if: always()
         run: |
           git config user.name "github-actions"
           git config user.email "actions@github.com"
