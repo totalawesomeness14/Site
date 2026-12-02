@@ -499,19 +499,52 @@ function torontoNow() {
 }
 const inRange = (v, a, b) => a <= b ? v >= a && v <= b : v >= a || v <= b;   // handles wrap (e.g. Nov–Mar)
 function seasonOK(seg, month) {
-  const m = seg.match(new RegExp("\\b(" + MON_RE + ")[a-z]*\\.?\\s*(?:to|-|–|—|through|until)\\s*(" + MON_RE + ")[a-z]*", "i"));
+  const m = seg.match(new RegExp("\\b(" + MON_RE + ")[a-z]*\\.?\\s*\\d{0,2}(?:st|nd|rd|th)?\\s*(?:to|-|–|—|through|thru|until)\\s*(" + MON_RE + ")[a-z]*", "i"));
   if (!m) return null;
   return inRange(month, MONTHS.indexOf(m[1].toLowerCase()), MONTHS.indexOf(m[2].toLowerCase()));
 }
+const DAY_TOKEN = "(mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)";
 function dayOK(seg, day) {
   if (/\bweekdays?\b/.test(seg)) return day >= 1 && day <= 5;
   if (/\bweekends?\b/.test(seg)) return day === 0 || day === 6;
-  const m = seg.match(new RegExp("\\b(" + DAY_RE + ")[a-z]*\\.?(?:\\s*(?:to|-|–|—|through)\\s*(" + DAY_RE + ")[a-z]*)?", "i"));
-  if (!m) return true;
-  const a = DAYS.indexOf(m[1].toLowerCase()), b = m[2] ? DAYS.indexOf(m[2].toLowerCase()) : a;
-  return inRange(day, a, b);
+  const re = new RegExp("\\b" + DAY_TOKEN + "\\b\\.?(?:\\s*(?:to|-|–|—|through|thru)\\s*" + DAY_TOKEN + "\\b\\.?)?", "g");
+  let m, any = false;
+  while ((m = re.exec(seg))) {                         // every day or day-range mentioned: "Mon-Fri", "Mon, Wed & Fri"
+    any = true;
+    const a = DAYS.indexOf(m[1].slice(0, 3)), b = m[2] ? DAYS.indexOf(m[2].slice(0, 3)) : a;
+    if (inRange(day, a, b)) return true;
+  }
+  return !any;                                         // no day named = every day
 }
-const TIME_RE = /(\d{1,2})(?::(\d{2}))?\s*([ap])?\.?m?\.?\s*(?:to|-|–|—|until)\s*(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?/gi;
+// All the "from - to" time ranges in a piece of text: "9am-5pm", "9 a.m. to 5 p.m.", "9:30 AM – 8 PM", "9-5", "09:00 - 17:00"
+function timeRanges(seg) {
+  const T = "(\\d{1,2})(?:[:.](\\d{2}))?\\s*(?:([ap])\\.?\\s?m\\.?)?";
+  const re = new RegExp(T + "\\s*(?:to|until|till|through|thru|-|–|—)\\s*" + T, "gi");
+  const out = []; let m;
+  while ((m = re.exec(seg))) {
+    let sh = +m[1], sm = +m[2] || 0, sa = (m[3] || "").toLowerCase(), eh = +m[4], em = +m[5] || 0, ea = (m[6] || "").toLowerCase();
+    if (sh > 24 || eh > 24 || sm > 59 || em > 59) continue;
+    let start, end;
+    if (!sa && !ea && (sh > 12 || eh > 12 || sh === 0)) {            // 24-hour clock: "09:00 - 17:00"
+      start = sh * 60 + sm; end = eh * 60 + em;
+    } else {
+      if (!sa && !ea) {                                              // no am/pm at all: "9-5", "6 to 10"
+        const amSpan = ((eh % 12) - (sh % 12)) * 60 + (em - sm);
+        sa = sh === 12 ? "p" : "a";
+        ea = (amSpan > 0 && amSpan < 360) || amSpan <= 0 ? "p" : "a";   // a washroom is open more than 6 hours: the end is in the evening
+      } else if (!sa) {                                              // only the end says am/pm
+        sa = (sh % 12) <= (eh % 12) ? ea : (ea === "p" ? "a" : "p");
+        if (sh === 12 && sa === "a" && ea === "p") sa = "p";         // "12:30 a.m. to 8:30 p.m." is a typo for 12:30 p.m.
+      } else if (!ea) {                                              // only the start says am/pm: "9 am to 5"
+        ea = sa === "a" ? "p" : "a";
+      }
+      start = (sh % 12 + (sa === "p" ? 12 : 0)) * 60 + sm;
+      end = (eh % 12 + (ea === "p" ? 12 : 0)) * 60 + em;
+    }
+    out.push({start, end});
+  }
+  return out;
+}
 let STATE_VER = 0;                          // bumped whenever the City's statuses change
 function openState(f) {                     // cached per place and per minute
   const k = Math.floor(Date.now() / 60000) + ":" + STATE_VER;
@@ -528,20 +561,13 @@ function openStateRaw(f) {
   if (!t) return null;
   const now = torontoNow();
   let any = false, open = false, outOfSeason = false, wrongDay = false;
-  for (const seg of t.split(/[;\n|]/)) {
+  for (const seg of t.split(/[;\n|]|\s\/\s/)) {
     if (seasonOK(seg, now.month) === false) { outOfSeason = true; continue; }
     if (!dayOK(seg, now.day)) { wrongDay = true; continue; }
     if (/24\s*(hours|hrs)|24\s*\/\s*7|all day|always open/.test(seg)) { any = true; open = true; continue; }
-    TIME_RE.lastIndex = 0; let m;
-    while ((m = TIME_RE.exec(seg))) {
+    for (const w of timeRanges(seg)) {
       any = true;
-      const eH = +m[4] % 12, sH = +m[1] % 12;
-      const ePM = m[6] === "p";
-      let sPM = m[3] ? m[3] === "p" : (sH <= eH ? ePM : !ePM);
-      if (sH === 0 && !sPM && ePM) sPM = true;
-      const start = (sH + (sPM ? 12 : 0)) * 60 + (+m[2] || 0);
-      const end = (eH + (ePM ? 12 : 0)) * 60 + (+m[5] || 0);
-      if (end > start ? now.mins >= start && now.mins < end : now.mins >= start || now.mins < end) open = true;
+      if (w.end > w.start ? now.mins >= w.start && now.mins < w.end : now.mins >= w.start || now.mins < w.end) open = true;
     }
   }
   if (any) return open;
@@ -566,16 +592,10 @@ function torontoDay(offset) {               // weekday and month, `offset` days 
 function windowsOn(text, day, month) {
   const t = text.toLowerCase().replace(/noon/g, "12 p.m.").replace(/midnight/g, "12 a.m.");
   const out = [];
-  for (const seg of t.split(/[;\n|]/)) {
+  for (const seg of t.split(/[;\n|]|\s\/\s/)) {
     if (seasonOK(seg, month) === false || !dayOK(seg, day)) continue;
     if (/24\s*(hours|hrs)|24\s*\/\s*7|all day|always open/.test(seg)) { out.push({all: true}); continue; }
-    const re = new RegExp(TIME_RE.source, "gi"); let m;
-    while ((m = re.exec(seg))) {
-      const eH = +m[4] % 12, sH = +m[1] % 12, ePM = m[6] === "p";
-      let sPM = m[3] ? m[3] === "p" : (sH <= eH ? ePM : !ePM);
-      if (sH === 0 && !sPM && ePM) sPM = true;
-      out.push({start: (sH + (sPM ? 12 : 0)) * 60 + (+m[2] || 0), end: (eH + (ePM ? 12 : 0)) * 60 + (+m[5] || 0)});
-    }
+    out.push(...timeRanges(seg));
   }
   return out;
 }
@@ -637,7 +657,7 @@ const openPill = f => {
   const s = openState(f); return s === true ? '<span class="pill green">Open now</span>' : s === false ? '<span class="pill red">' + (offSeason(f) ? 'Closed for the season' : 'Closed now') + '</span>' : ""; };
 // true when every season range in the posted hours is out of season today (e.g. "April to October" in November)
 function offSeason(f) {
-  const segs = (f.hours || "").toLowerCase().split(/[;\n|]/).filter(x => x.trim());
+  const segs = (f.hours || "").toLowerCase().split(/[;\n|]|\s\/\s/).filter(x => x.trim());
   if (!segs.length) return false;
   const m = torontoNow().month;
   return segs.every(seg => seasonOK(seg, m) === false);
