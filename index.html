@@ -105,7 +105,7 @@ dl{margin:0}dt{font-size:12px;text-transform:uppercase;letter-spacing:.04em;colo
   <button id="clear" type="button" aria-label="Clear search" hidden><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9" fill="currentColor"/><path d="M6.7 6.7l6.6 6.6M13.3 6.7l-6.6 6.6" stroke="var(--bg)" stroke-width="1.8" stroke-linecap="round"/></svg></button>
   </div>
   </div>
-  <div id="body"></div>
+  <div id="body"><div id="listView"></div><div id="detailView" hidden></div></div>
 </section>
 
 <script>
@@ -654,7 +654,8 @@ function updated(f) {
 }
 
 /* ---------- Helpers ---------- */
-function updateDistances() {                 // called when the places load and when your GPS position changes, never while typing
+function updateDistances() {
+  S.distVer = (S.distVer || 0) + 1;                 // called when the places load and when your GPS position changes, never while typing
   for (const f of S.items) f.d = dist(f);
   S.byDist = S.items.slice().sort((a, b) => a.d - b.d);
 }
@@ -737,15 +738,16 @@ function fillDebug() {
   };
 }
 
+let _listSig = "";
 function render() {
-  const body = $("body");
+  const lv = $("listView"), dv = $("detailView");
   $("srow").style.display = S.sel ? "none" : "";          // no search bar or location button while a place is open
   if (S.sel && document.activeElement === $("search")) $("search").blur();
   if (S.sel) {
     const f = S.sel;
     const dirs = `https://www.google.com/maps/dir/?api=1&destination=${f.lat},${f.lon}&travelmode=walking`;
     const apple = `https://maps.apple.com/?daddr=${f.lat},${f.lon}&dirflg=w`;
-    body.innerHTML = `<div class="detail">
+    dv.innerHTML = `<div class="detail">
       <button class="back" id="back">‹ Back to list</button>
       <div class="sub">${icon(f)} ${kindLabel(f)} · ${fmt(f.d)} away</div>
       <h2>${esc(f.name)}</h2>
@@ -761,10 +763,16 @@ function render() {
         ${f.details ? `<dt>Where</dt><dd>${esc(f.details)}</dd>` : ""}
         ${f.extras.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}
       </dl></div>`;
+    lv.hidden = true; dv.hidden = false;
     $("back").onclick = closeDetail;
     return;
   }
   highlight(null);
+  dv.hidden = true; dv.innerHTML = ""; lv.hidden = false;
+  // coming back from a place with nothing changed: keep the list exactly as it was
+  const sig = [S.filter, S.openOnly, S.q, S.distVer, S.items.length, STATE_VER, sourceNote].join("|");
+  if (sig === _listSig && lv.firstChild) return;
+  _listSig = sig;
   const q = S.q.toLowerCase();
   const list = [];
   for (const f of S.byDist) {
@@ -773,7 +781,7 @@ function render() {
     list.push([f, f.d]);
     if (list.length >= 100) break;
   }
-  body.innerHTML = list.length ? list.map(([f, d], i) => `
+  lv.innerHTML = list.length ? list.map(([f, d], i) => `
     <button class="row" data-i="${i}">
       <div class="ic ${kindClass(f)}">${icon(f)}</div>
       <div class="tx"><div class="nm">${esc(f.name)}</div><div class="sub">${esc(f.address || kindLabel(f))}</div>${f.dup ? `<div class="sub" style="color:var(--fg);opacity:.85">${esc(whereLabel(f))}</div>` : ""}${openPill(f)} ${pill(f.status)}${f.bottle ? ' <span class="pill green">🚰 Bottle refill</span>' : ""}${f.access ? " ♿" : ""}${updated(f) ? `<div class="sub" style="font-size:12px">Updated ${esc(updated(f))}</div>` : ""}</div>
@@ -782,7 +790,7 @@ function render() {
     : `<div class="empty">${S.items.length ? "No matches." : "Loading…"}</div>`;
   const dbg = $("dbg");
   if (dbg) dbg.addEventListener("toggle", () => { if (dbg.open) fillDebug(); });     // built only when you open it
-  body.querySelectorAll(".row").forEach(b => b.onclick = () => select(list[+b.dataset.i][0]));
+  lv.querySelectorAll(".row").forEach(b => b.onclick = () => select(list[+b.dataset.i][0]));
 }
 
 function highlight(f) {
@@ -800,9 +808,10 @@ function closeDetail() {
   S.sel = null; render();
   setSnap(S.snapBefore == null ? 0 : S.snapBefore);
   S.snapBefore = null;
+  $("body").scrollTop = S.listScroll || 0;                // back to where you were in the list
 }
 function select(f) {
-  if (!S.sel) S.snapBefore = S.snap;                    // the height to come back to
+  if (!S.sel) { S.snapBefore = S.snap; S.listScroll = $("body").scrollTop; }      // the height and scroll position to come back to
   S.sel = f; render();
   sheet.classList.add("rise"); setSnap(1);                 // rises slowly
   setTimeout(() => sheet.classList.remove("rise"), 800);
