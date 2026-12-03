@@ -78,6 +78,8 @@ html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font:16p
 .dist{font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
 .pill{display:inline-block;margin-top:2px;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:600}
 .green{background:#16a34a26;color:#16a34a}.red{background:#dc262626;color:#dc2626}.orange{background:#f59e0b26;color:#d97706}
+.blue{background:#0284c726;color:#0284c7}
+@media (prefers-color-scheme:dark){.blue{background:#38bdf826;color:#38bdf8}}
 .detail{padding:4px 16px 16px}
 .back{min-height:44px;padding:0;border:0;background:none;color:var(--accent);font-size:16px;font-weight:600;font-family:inherit}
 .detail h2{margin:4px 0 6px;font-size:22px}
@@ -574,6 +576,14 @@ function openStateRaw(f) {
   return null;
 }
 
+/* ---------- Directions: Apple Maps on iPhone/iPad, Google Maps on Android and everywhere else ---------- */
+const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);   // iPadOS pretends to be a Mac
+function directionsUrl(f) {
+  return IS_IOS
+    ? `https://maps.apple.com/?daddr=${f.lat},${f.lon}&dirflg=w`                                          // opens the Apple Maps app, walking
+    : `https://www.google.com/maps/dir/?api=1&destination=${f.lat},${f.lon}&travelmode=walking`;          // opens the Google Maps app on Android, the website on a computer
+}
+
 /* ---------- Today's hours (or the next opening) for the detail page ---------- */
 const FULL_DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const FULL_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -769,16 +779,13 @@ function render() {
   if (S.sel && document.activeElement === $("search")) $("search").blur();
   if (S.sel) {
     const f = S.sel;
-    const dirs = `https://www.google.com/maps/dir/?api=1&destination=${f.lat},${f.lon}&travelmode=walking`;
-    const apple = `https://maps.apple.com/?daddr=${f.lat},${f.lon}&dirflg=w`;
     dv.innerHTML = `<div class="detail">
       <button class="back" id="back">‹ Back to list</button>
       <div class="sub">${icon(f)} ${kindLabel(f)} · ${fmt(f.d)} away</div>
       <h2>${esc(f.name)}</h2>
-      ${openPill(f)} ${pill(f.status)} ${f.bottle ? '<span class="pill green">🚰 Bottle refill</span>' : ""} ${f.access ? '<span class="pill green">♿ Accessible</span>' : ""}
-      <div class="btns"><a class="btn" href="${apple}" target="_blank" rel="noopener noreferrer">Directions</a>
-      <a class="btn alt" href="${dirs}" target="_blank" rel="noopener noreferrer">Google Maps</a>
-      ${f.url && /^https?:/.test(f.url) ? `<a class="btn alt" href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">Website</a>` : ""}</div>
+      ${openPill(f)} ${pill(f.status)} ${f.bottle ? '<span class="pill blue">🚰 Bottle refill</span>' : ""} ${f.access ? '<span class="pill green">♿ Accessible</span>' : ""}
+      <div class="btns"><a class="btn" href="${directionsUrl(f)}" target="_blank" rel="noopener noreferrer">Directions</a>
+      ${f.url && /^https?:/i.test(f.url) ? `<a class="btn alt" href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">Website</a>` : ""}</div>
       <dl>
         ${f.address ? `<dt>Address</dt><dd>${esc(f.address)}</dd>` : ""}
         ${statusNote(f) ? `<dt>City status update</dt><dd>${esc(statusNote(f))}</dd>` : ""}
@@ -808,7 +815,7 @@ function render() {
   lv.innerHTML = list.length ? list.map(([f, d], i) => `
     <button class="row" data-i="${i}">
       <div class="ic ${kindClass(f)}">${icon(f)}</div>
-      <div class="tx"><div class="nm">${esc(f.name)}</div><div class="sub">${esc(f.address || kindLabel(f))}</div>${f.dup ? `<div class="sub" style="color:var(--fg);opacity:.85">${esc(whereLabel(f))}</div>` : ""}${openPill(f)} ${pill(f.status)}${f.bottle ? ' <span class="pill green">🚰 Bottle refill</span>' : ""}${f.access ? " ♿" : ""}${updated(f) ? `<div class="sub" style="font-size:12px">Updated ${esc(updated(f))}</div>` : ""}</div>
+      <div class="tx"><div class="nm">${esc(f.name)}</div><div class="sub">${esc(f.address || kindLabel(f))}</div>${f.dup ? `<div class="sub" style="color:var(--fg);opacity:.85">${esc(whereLabel(f))}</div>` : ""}${openPill(f)} ${pill(f.status)}${f.bottle ? ' <span class="pill blue">🚰 Bottle refill</span>' : ""}${f.access ? " ♿" : ""}${updated(f) ? `<div class="sub" style="font-size:12px">Updated ${esc(updated(f))}</div>` : ""}</div>
       <div class="dist">${fmt(d)}</div></button>`).join("") + `<div class="foot">${esc(sourceNote)} Map © OpenStreetMap contributors.
       <details id="dbg"><summary>Debug info</summary><div id="dbgbody"></div></details></div>`
     : `<div class="empty">${S.items.length ? "No matches." : "Loading…"}</div>`;
