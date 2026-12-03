@@ -120,16 +120,15 @@ const SNAPS = [0.32, 0.6, 0.9];
 
 /* Keep Safari's top-bar colour in step with light/dark mode (a plain tag that the page updates; media-specific tags were ignored) */
 const themeMeta = document.querySelector('meta[name="theme-color"]');
-const syncTheme = () => themeMeta.setAttribute("content", matchMedia("(prefers-color-scheme: dark)").matches ? "#1c1c1e" : "#ffffff");
+const darkQuery = matchMedia("(prefers-color-scheme: dark)");      // the one place the page asks whether dark mode is on
+const syncTheme = () => themeMeta.setAttribute("content", darkQuery.matches ? "#1c1c1e" : "#ffffff");
 syncTheme();
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncTheme);
 const S = {byDist: [], shown: [], openOnly: false, feedRows: [], unmatched: [], items: [], filter: "all", q: "", pos: null, sel: null, snap: 0};
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const norm = s => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 /* ---------- Map (MapLibre GL: drawn on the GPU, so zooming stays smooth with thousands of dots) ---------- */
-const darkQuery = matchMedia("(prefers-color-scheme: dark)");
 const PALETTE = {light: {wc: "#4f46e5", water: "#0284c7"}, dark: {wc: "#818cf8", water: "#38bdf8"}};
 const palette = () => darkQuery.matches ? PALETTE.dark : PALETTE.light;
 const EMPTY = {type: "FeatureCollection", features: []};
@@ -645,8 +644,7 @@ function hoursBlock(f) {
   if (!f.hours) return "";
   const lines = hoursSummary(f);
   const body = lines ? lines.map(esc).join("<br>") : esc(f.hours).replace(/; /g, "<br>");
-  const note = lines && !f.live ? '<dd class="sub">Worked out from the listed hours (Toronto time).</dd>' : "";
-  return `<dt>Hours</dt><dd>${body}</dd>${note}`;
+  return `<dt>Hours</dt><dd>${body}</dd>`;
 }
 
 const openPill = f => {
@@ -758,7 +756,13 @@ function fillDebug() {
   };
 }
 
-let _listSig = "";
+let _listSig = "", _rowList = [];
+$("listView").addEventListener("click", e => {
+  const row = e.target.closest(".row");
+  if (row && _rowList[+row.dataset.i]) select(_rowList[+row.dataset.i][0]);
+});
+// the "toggle" event of the debug section doesn't bubble, so listen for it on the way down (capture), also once
+$("listView").addEventListener("toggle", e => { if (e.target.id === "dbg" && e.target.open) fillDebug(); }, true);
 function render() {
   const lv = $("listView"), dv = $("detailView");
   $("srow").style.display = S.sel ? "none" : "";          // no search bar or location button while a place is open
@@ -808,9 +812,7 @@ function render() {
       <div class="dist">${fmt(d)}</div></button>`).join("") + `<div class="foot">${esc(sourceNote)} Map © OpenStreetMap contributors.
       <details id="dbg"><summary>Debug info</summary><div id="dbgbody"></div></details></div>`
     : `<div class="empty">${S.items.length ? "No matches." : "Loading…"}</div>`;
-  const dbg = $("dbg");
-  if (dbg) dbg.addEventListener("toggle", () => { if (dbg.open) fillDebug(); });     // built only when you open it
-  lv.querySelectorAll(".row").forEach(b => b.onclick = () => select(list[+b.dataset.i][0]));
+  _rowList = list;                                          // the rows are looked up here when one is tapped
 }
 
 function highlight(f) {
@@ -951,7 +953,7 @@ $("handle").addEventListener("pointerup", () => {
 });
 
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshIfStale(); });
-darkQuery.addEventListener("change", applyTheme);
+darkQuery.addEventListener("change", () => { syncTheme(); applyTheme(); });     // one listener updates both Safari's bar colour and the map
 load();
 setTimeout(() => locate(false), 500);       // ask for the location half a second after the site opens
 </script>
