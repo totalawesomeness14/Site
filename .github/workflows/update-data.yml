@@ -20,18 +20,35 @@ jobs:
           UA="Mozilla/5.0 (compatible; WashroomFinderBot)"
           get() { curl -fsSL --retry 3 --retry-delay 5 -A "$UA" "$@"; }
 
-          # keep only the columns the page uses (no map shapes) and say what was saved
+          # keep only the columns the page uses, plus each place's point (so a status can be matched by location), and say what was saved
           trim() {
           python3 - "$1" <<'PY'
           import json, sys
           K = ["ASSET_ID", "AssetID", "AssetName", "ALTERNATIVE_NAME", "Status", "Reason", "Comments", "PostedDate"]
+          def point(g):
+              c = (g or {}).get("coordinates")
+              while isinstance(c, list) and c and isinstance(c[0], list):
+                  c = c[0]
+              if isinstance(c, list) and len(c) >= 2 and all(isinstance(v, (int, float)) for v in c[:2]):
+                  lon, lat = c[0], c[1]
+                  if abs(lon) <= 180 and abs(lat) <= 90 and (lon or lat):
+                      return {"type": "Point", "coordinates": [round(lon, 6), round(lat, 6)]}
+              return None
           d = json.load(open("cand.json"))
-          feats = [{"properties": {k: p[k] for k in K if p.get(k) not in (None, "None", "")}} for p in ((f.get("properties") or {}) for f in d["features"])]
+          feats = []
+          for f in d["features"]:
+              p = f.get("properties") or {}
+              item = {"properties": {k: p[k] for k in K if p.get(k) not in (None, "None", "")}}
+              g = point(f.get("geometry"))
+              if g:
+                  item["geometry"] = g
+              feats.append(item)
           if not feats:
               sys.exit("no features in the downloaded file")
           json.dump({"features": feats}, open("data/" + sys.argv[1] + ".geojson", "w"), separators=(",", ":"))
           newest = max((f["properties"].get("PostedDate") or "") for f in feats)
-          print("  " + sys.argv[1] + ": " + str(len(feats)) + " places, newest status posted " + newest)
+          located = sum(1 for f in feats if "geometry" in f)
+          print("  " + sys.argv[1] + ": " + str(len(feats)) + " places (" + str(located) + " with a location), newest status posted " + newest)
           PY
           }
 
