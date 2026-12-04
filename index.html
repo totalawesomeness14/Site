@@ -260,7 +260,7 @@ function toItem(f, kind, i) {
     access: Object.entries(props).some(([k, v]) => /access|universal/.test(norm(k)) && !negative(v))
       || /accessible|universal/i.test(Object.entries(props).filter(([k]) => /type/i.test(k)).map(([, v]) => v).join(" ")),
     extras: Object.entries(props).filter(([k, v]) => !used.has(norm(k)) && !norm(k).includes("hour")
-        && !(norm(k) === "type" && /^(bottle filling station|washroom building|all[- ]gender washroom|drinking fountain)$/i.test(v.trim())))   // these repeat what the Bottle refill tag and the Washroom heading already say
+        && !(norm(k) === "type" && v.split(/\s*(?:,|;|&|\/|\band\b)\s*/i).every(t => /^(bottle filling station|washroom building|all[- ]gender washroom|drinking fountain)$/i.test(t.trim()))))   // these repeat what the Bottle refill tag and the Washroom heading already say
       .map(([k, v]) => [k.replace(/_/g, " ").replace(/\b\w/g, m => m.toUpperCase()), v])
   };
 }
@@ -863,7 +863,7 @@ function render() {
       <button class="back" id="back">‹ Back to list</button>
       <div class="sub">${icon(f)} ${kindLabel(f)}<span id="dAway">${away(f)}</span></div>
       <h2>${esc(f.name)}</h2>
-      ${openPill(f)} ${pill(f.status)} ${f.bottle ? '<span class="pill blue" data-act="bottle">🚰 Bottle refill</span>' : ""} ${f.fountain ? '<span class="pill teal" data-act="water">💧 Drinking fountain</span>' : ""} ${f.access ? '<span class="pill purple">♿ Accessible</span>' : ""}
+      ${openPill(f)} ${pill(f.status)} ${f.bottle ? '<span class="pill blue" data-act="bottle">Bottle refill</span>' : ""} ${f.fountain ? '<span class="pill teal" data-act="water">Drinking fountain</span>' : ""} ${f.access ? '<span class="pill purple">♿ Accessible</span>' : ""}
       <div class="btns"><a class="btn" href="${directionsUrl(f)}" target="_blank" rel="noopener noreferrer">Directions</a>
       ${f.url && /^https?:/i.test(f.url) ? `<a class="btn alt" href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">Website</a>` : ""}</div>
       <dl>
@@ -896,7 +896,7 @@ function render() {
   lv.innerHTML = list.length ? list.map(([f, d], i) => `
     <button class="row" data-i="${i}">
       <div class="ic ${kindClass(f)}${isAlert(f) ? " alert" : ""}">${icon(f)}</div>
-      <div class="tx"><div class="nm">${esc(f.name)}</div><div class="sub">${esc(f.address || kindLabel(f))}</div>${openPill(f)} ${pill(f.status)}${f.fountain ? ' <span class="pill teal" data-act="water">💧 Drinking fountain</span>' : ""}${f.bottle ? ' <span class="pill blue" data-act="bottle">🚰 Bottle refill</span>' : ""}${f.access ? " ♿" : ""}${updated(f) ? `<div class="sub" style="font-size:12px">Updated ${esc(updated(f, true))}</div>` : ""}</div>
+      <div class="tx"><div class="nm">${esc(f.name)}</div><div class="sub">${esc(f.address || kindLabel(f))}</div>${openPill(f)} ${pill(f.status)}${f.fountain ? ' <span class="pill teal" data-act="water">Drinking fountain</span>' : ""}${f.bottle ? ' <span class="pill blue" data-act="bottle">Bottle refill</span>' : ""}${f.access ? " ♿" : ""}${updated(f) ? `<div class="sub" style="font-size:12px">Updated ${esc(updated(f, true))}</div>` : ""}</div>
       <div class="dist">${S.pos ? fmt(d) : ""}</div></button>`).join("") + `<div class="foot">${esc(sourceNote)} Map © OpenStreetMap contributors.
       <details id="dbg"><summary>Debug info</summary><div id="dbgbody"></div></details></div>`
     : `<div class="empty">${S.items.length ? "No matches." : "Loading…"}</div>`;
