@@ -8,8 +8,6 @@
 <meta name="apple-mobile-web-app-title" content="Washrooms">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
-<link rel="icon" href="favicon.ico" sizes="any">
-<link rel="shortcut icon" href="favicon.ico">
 <link rel="icon" type="image/png" sizes="32x32" href="icon-32.png">
 <link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -52,11 +50,11 @@ html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font:16p
 .chip{background:rgba(255,255,255,.55);background:color-mix(in srgb,var(--chip) 50%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
 .chip.on{background:rgba(79,70,229,.85);background:color-mix(in srgb,var(--accent) 85%,transparent);color:#fff}
 .chip.toggle.on{background:rgba(22,163,74,.85)}
-#toast{white-space:pre-wrap;word-break:break-word;max-height:30vh;overflow:auto;margin:6px 12px 0;padding:10px 14px;border-radius:12px;background:var(--chip);box-shadow:0 1px 4px rgba(0,0,0,.25);font-size:14px;display:none}
+#toast{white-space:pre-wrap;word-break:break-word;max-height:30vh;overflow:auto;margin:6px 12px 0;padding:10px 14px;border-radius:12px;background:var(--chip);background:color-mix(in srgb,var(--chip) 72%,transparent);box-shadow:0 1px 4px rgba(0,0,0,.25);font-size:14px;display:none}
 #loc{display:grid;place-items:center;padding:0;flex:none;width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.55);background:color-mix(in srgb,var(--chip) 50%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:var(--muted);font-size:22px;box-shadow:0 1px 4px rgba(0,0,0,.25)}
 .maplibregl-ctrl-attrib{font-size:10px}
 #sheet{position:fixed;left:0;right:0;bottom:0;z-index:1001;height:var(--h,32dvh);height:var(--h,32vh);background:var(--bg);background:color-mix(in srgb,var(--bg) 75%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-radius:18px 18px 0 0;box-shadow:0 -2px 12px rgba(0,0,0,.25);display:flex;flex-direction:column;transition:height .25s ease}
-#area{position:absolute;left:50%;bottom:calc(100% + 12px);transform:translateX(-50%);min-height:44px;padding:0 18px;border:0;border-radius:22px;background:var(--chip);color:var(--accent);font:600 15px/1 inherit;font-family:inherit;white-space:nowrap;box-shadow:0 1px 6px rgba(0,0,0,.35)}
+#area{position:absolute;left:50%;bottom:calc(100% + 12px);transform:translateX(-50%);min-height:44px;padding:0 18px;border:0;border-radius:22px;background:var(--chip);background:color-mix(in srgb,var(--chip) 72%,transparent);color:var(--accent);font:600 15px/1 inherit;font-family:inherit;white-space:nowrap;box-shadow:0 1px 6px rgba(0,0,0,.35)}
 #area[hidden]{display:none}
 #sheet.drag{transition:none}
 #sheet.slow{transition:height .33s ease}
@@ -78,6 +76,7 @@ html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font:16p
 .nm{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sub{font-size:14px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dist{font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
+.pill[data-act]{cursor:pointer}
 .pill{display:inline-block;margin-top:2px;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:600}
 .green{background:#16a34a26;color:#15803d}.red{background:#dc262626;color:#dc2626}.orange{background:#f59e0b26;color:#d97706}
 .blue{background:#0284c726;color:#0284c7}
@@ -726,8 +725,8 @@ const openPill = f => {
   const L = f.live;
   if (L && liveClosed(L)) return '<span class="pill red">' + (/season/i.test(L.reason) ? 'Closed for the season' : 'Closed') + '</span>';
   if (L && L.status === 2) return '<span class="pill orange">Service alert</span>';
-  if (L && L.status === 1) return '<span class="pill green">Open</span>';
-  const s = openState(f); return s === true ? '<span class="pill green">Open now</span>' : s === false ? '<span class="pill red">' + (offSeason(f) ? 'Closed for the season' : 'Closed now') + '</span>' : ""; };
+  if (L && L.status === 1) return '<span class="pill green" data-act="open">Open</span>';
+  const s = openState(f); return s === true ? '<span class="pill green" data-act="open">Open now</span>' : s === false ? '<span class="pill red">' + (offSeason(f) ? 'Closed for the season' : 'Closed now') + '</span>' : ""; };
 // true when every season range in the posted hours is out of season today (e.g. "April to October" in November)
 function offSeason(f) {
   const segs = (f.hours || "").toLowerCase().split(/[;\n|]|\s\/\s/).filter(x => x.trim());
@@ -740,7 +739,7 @@ function updated(f) {
   const m = f.live && f.live.posted && String(f.live.posted).match(/(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
   if (!m) return "";
   const d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
-  const when = d.toLocaleString("en-CA", {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"}).replace(/ ([ap])\.m\./i, " $1.m.");
+  const when = d.toLocaleDateString("en-CA", {month: "short", day: "numeric"});      // the date only, no time of day
   const mins = Math.round((Date.now() - d.getTime()) / 60000);
   const days = mins / 1440, months = Math.round(days / 30.4375);
   const rel = mins < 0 ? "" : mins < 90 ? mins + " min ago" : mins < 48 * 60 ? Math.round(mins / 60) + " hours ago"
@@ -763,7 +762,7 @@ function dist(f) {
 }
 const away = f => S.pos ? " · " + fmt(f.d) + " away" : "";     // no distance until your location (or the Search this area dot) is known
 const fmt = m => m < 1000 ? Math.round(m / 10) * 10 + " m" : (m / 1000).toFixed(1) + " km";
-const pill = s => { if (!s) return ""; const t = s.toLowerCase(); const c = /closed|out of service/.test(t) ? "red" : /open/.test(t) ? "green" : "orange"; return `<span class="pill ${c}">${esc(s)}</span>`; };
+const pill = s => { if (!s) return ""; const t = s.toLowerCase(); const c = /closed|out of service/.test(t) ? "red" : /open/.test(t) ? "green" : "orange"; return `<span class="pill ${c}"${c === "green" ? ' data-act="open"' : ""}>${esc(s)}</span>`; };
 const icon = f => f.kind === "water" ? "💧" : "🚻";
 const kindLabel = f => f.kind === "water" ? "Drinking water" : "Washroom";
 const kindClass = f => f.kind === "water" ? "water" : "wc";
@@ -839,6 +838,7 @@ function fillDebug() {
 let _listSig = "", _rowList = [];
 for (const ev of ["pointerdown", "mousedown"]) $("listView").addEventListener(ev, e => { if (e.target.closest(".row") && document.activeElement === $("search")) e.preventDefault(); });
 $("listView").addEventListener("click", e => {
+  if (pillAction(e)) return;                                      // a pill tap sets a filter instead of opening the place
   const row = e.target.closest(".row");
   if (row && _rowList[+row.dataset.i]) select(_rowList[+row.dataset.i][0], true);
 });
@@ -854,7 +854,7 @@ function render() {
       <button class="back" id="back">‹ Back to list</button>
       <div class="sub">${icon(f)} ${kindLabel(f)}<span id="dAway">${away(f)}</span></div>
       <h2>${esc(f.name)}</h2>
-      ${openPill(f)} ${pill(f.status)} ${f.bottle ? '<span class="pill blue">🚰 Bottle refill</span>' : ""} ${f.access ? '<span class="pill purple">♿ Accessible</span>' : ""}
+      ${openPill(f)} ${pill(f.status)} ${f.bottle ? '<span class="pill blue" data-act="bottle">🚰 Bottle refill</span>' : ""} ${f.access ? '<span class="pill purple">♿ Accessible</span>' : ""}
       <div class="btns"><a class="btn" href="${directionsUrl(f)}" target="_blank" rel="noopener noreferrer">Directions</a>
       ${f.url && /^https?:/i.test(f.url) ? `<a class="btn alt" href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">Website</a>` : ""}</div>
       <dl>
@@ -886,7 +886,7 @@ function render() {
   lv.innerHTML = list.length ? list.map(([f, d], i) => `
     <button class="row" data-i="${i}">
       <div class="ic ${kindClass(f)}${isAlert(f) ? " alert" : ""}">${icon(f)}</div>
-      <div class="tx"><div class="nm">${esc(f.name)}</div><div class="sub">${esc(f.address || kindLabel(f))}</div>${f.dup ? `<div class="sub" style="color:var(--fg);opacity:.85">${esc(whereLabel(f))}</div>` : ""}${openPill(f)} ${pill(f.status)}${f.bottle ? ' <span class="pill blue">🚰 Bottle refill</span>' : ""}${f.access ? " ♿" : ""}${updated(f) ? `<div class="sub" style="font-size:12px">Updated ${esc(updated(f))}</div>` : ""}</div>
+      <div class="tx"><div class="nm">${esc(f.name)}</div><div class="sub">${esc(f.address || kindLabel(f))}</div>${openPill(f)} ${pill(f.status)}${f.bottle ? ' <span class="pill blue" data-act="bottle">🚰 Bottle refill</span>' : ""}${f.access ? " ♿" : ""}${updated(f) ? `<div class="sub" style="font-size:12px">Updated ${esc(updated(f))}</div>` : ""}</div>
       <div class="dist">${S.pos ? fmt(d) : ""}</div></button>`).join("") + `<div class="foot">${esc(sourceNote)} Map © OpenStreetMap contributors.
       <details id="dbg"><summary>Debug info</summary><div id="dbgbody"></div></details></div>`
     : `<div class="empty">${S.items.length ? "No matches." : "Loading…"}</div>`;
@@ -948,21 +948,28 @@ function setMenu(open) {
   $("top").classList.toggle("open", open);            // lift the menu above the bottom sheet while it is open
 }
 $("catBtn").onclick = e => { e.stopPropagation(); setMenu($("catMenu").hidden); };
-$("catMenu").onclick = e => {
-  const o = e.target.closest(".dd-opt"); if (!o) return;
-  S.filter = o.dataset.k;
-  $("catLabel").textContent = FILTERS.find(([k]) => k === S.filter)[1];
-  $("catMenu").querySelectorAll(".dd-opt").forEach(x => x.classList.toggle("sel", x === o));
+function setCategory(k) {
+  S.filter = k;
+  $("catLabel").textContent = FILTERS.find(([x]) => x === k)[1];
+  $("catMenu").querySelectorAll(".dd-opt").forEach(x => x.classList.toggle("sel", x.dataset.k === k));
   setMenu(false); applyFilter(); if (!S.sel) render();      // an open detail page stays; the list underneath is rebuilt when you go back
-};
-document.addEventListener("click", e => { if (!$("catMenu").hidden && !e.target.closest(".dd")) setMenu(false); });
-$("openChip").onclick = e => {
-  const b = e.currentTarget;
-  S.openOnly = !S.openOnly;                          // on/off, combines with the selected category
-  b.classList.toggle("on", S.openOnly);
-  b.setAttribute("aria-pressed", S.openOnly);
+}
+function setOpenOnly(on) {
+  S.openOnly = on;                                    // on/off, combines with the selected category
+  const b = $("openChip"); b.classList.toggle("on", on); b.setAttribute("aria-pressed", on);
   applyFilter(); if (!S.sel) render();
-};
+}
+// tapping an Open / Open now or Bottle refill pill (list or detail page) turns that filter on
+function pillAction(e) {
+  const p = e.target.closest("[data-act]"); if (!p) return false;
+  if (p.dataset.act === "open" && !S.openOnly) setOpenOnly(true);
+  if (p.dataset.act === "bottle" && S.filter !== "bottle") setCategory("bottle");
+  return true;
+}
+$("detailView").addEventListener("click", pillAction);
+$("catMenu").onclick = e => { const o = e.target.closest(".dd-opt"); if (o) setCategory(o.dataset.k); };
+document.addEventListener("click", e => { if (!$("catMenu").hidden && !e.target.closest(".dd")) setMenu(false); });
+$("openChip").onclick = () => setOpenOnly(!S.openOnly);
 $("search").oninput = e => { S.q = e.target.value; S.sel = null; $("clear").hidden = !e.target.value; render(); };
 const keepKeyboard = e => e.preventDefault();            // tapping × must not close the keyboard
 $("clear").addEventListener("pointerdown", keepKeyboard);
@@ -982,7 +989,9 @@ $("search").addEventListener("click", () => {
 });
 let _lowerTimer = 0;
 function lowerSheetSoon() { clearTimeout(_lowerTimer); _lowerTimer = setTimeout(lowerSheet, 200); }
+let holdSnap = false;                   // set while the person drags the sheet down themselves: it stays where they put it
 function lowerSheet() {                 // keyboard closed: bring the sheet back down, more slowly than it went up
+  if (holdSnap) return;
   sheet.classList.add("slow");
   setSnap(preSnap);
   setTimeout(() => sheet.classList.remove("slow"), 420);
@@ -1069,9 +1078,15 @@ $("handle").addEventListener("pointermove", e => {
 });
 $("handle").addEventListener("pointerup", () => {
   sheet.classList.remove("drag");
-  if (!moved) return setSnap((S.snap + 1) % SNAPS.length);
   const frac = sheet.offsetHeight / innerHeight;
-  setSnap(SNAPS.reduce((b, v, i) => Math.abs(v - frac) < Math.abs(SNAPS[b] - frac) ? i : b, 0));
+  const to = !moved ? (S.snap + 1) % SNAPS.length : SNAPS.reduce((b, v, i) => Math.abs(v - frac) < Math.abs(SNAPS[b] - frac) ? i : b, 0);
+  const typing = [$("search"), $("proxy")].includes(document.activeElement);
+  if (typing && to < 2) {                 // the sheet was moved down while the search box was open: close the keyboard, keep the sheet at this height
+    holdSnap = true; clearTimeout(_lowerTimer);
+    document.activeElement.blur();
+    setTimeout(() => { holdSnap = false; }, 600);
+  }
+  setSnap(to);
 });
 
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshIfStale(); });
