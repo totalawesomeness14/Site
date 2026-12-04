@@ -60,7 +60,7 @@ html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font:16p
 #area[hidden]{display:none}
 #sheet.drag{transition:none}
 #sheet.slow{transition:height .33s ease}
-#sheet.rise{transition:height .7s ease}
+#sheet.rise{transition:height .28s ease}
 #handle{padding:10px 0 6px;touch-action:none;cursor:grab}
 #handle i{display:block;width:40px;height:5px;margin:0 auto;border-radius:3px;background:var(--line)}
 #search::-webkit-search-cancel-button{-webkit-appearance:none;display:none}
@@ -122,7 +122,7 @@ const SOURCES = [
 ];
 const DEFAULT = [43.6532, -79.3832];
 const FILTERS = [["all", "All"], ["washroom", "Washrooms"], ["water", "Drinking water"], ["bottle", "Bottle refill"]];
-const SNAPS = [0.32, 0.6, 0.9];
+const SNAPS = [0.32, 0.5, 0.9];
 
 /* Keep Safari's top-bar colour in step with light/dark mode (a plain tag that the page updates; media-specific tags were ignored) */
 const themeMeta = document.querySelector('meta[name="theme-color"]');
@@ -742,7 +742,11 @@ function updated(f) {
   const d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
   const when = d.toLocaleString("en-CA", {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"}).replace(/ ([ap])\.m\./i, " $1.m.");
   const mins = Math.round((Date.now() - d.getTime()) / 60000);
-  const rel = mins < 0 ? "" : mins < 90 ? mins + " min ago" : mins < 48 * 60 ? Math.round(mins / 60) + " hours ago" : Math.round(mins / 1440) + " days ago";
+  const days = mins / 1440, months = Math.round(days / 30.4375);
+  const rel = mins < 0 ? "" : mins < 90 ? mins + " min ago" : mins < 48 * 60 ? Math.round(mins / 60) + " hours ago"
+    : days <= 61 ? Math.round(days) + " days ago"                       // up to two months: days
+    : months <= 13 ? months + " months ago"                              // then months, up to 13
+    : Math.floor(months / 12) + (months < 24 ? " year ago" : " years ago");   // longer than that: years
   return when + (rel ? " (" + rel + ")" : "");
 }
 
@@ -836,7 +840,7 @@ let _listSig = "", _rowList = [];
 for (const ev of ["pointerdown", "mousedown"]) $("listView").addEventListener(ev, e => { if (e.target.closest(".row") && document.activeElement === $("search")) e.preventDefault(); });
 $("listView").addEventListener("click", e => {
   const row = e.target.closest(".row");
-  if (row && _rowList[+row.dataset.i]) select(_rowList[+row.dataset.i][0]);
+  if (row && _rowList[+row.dataset.i]) select(_rowList[+row.dataset.i][0], true);
 });
 // the "toggle" event of the debug section doesn't bubble, so listen for it on the way down (capture), also once
 $("listView").addEventListener("toggle", e => { if (e.target.id === "dbg" && e.target.open) fillDebug(); }, true);
@@ -906,14 +910,28 @@ function closeDetail() {
   S.snapBefore = null;
   $("body").scrollTop = S.listScroll || 0;                // back to where you were in the list
 }
-function select(f) {
+// Picked from the list: if the place sits outside the part of the map you'll see (between the top bar and the sheet once it has risen), zoom out around that view just far enough to bring it in
+function zoomOutToShow(f) {
+  if (!map || !isFinite(f.lat) || !isFinite(f.lon)) return;
+  const W = map.getContainer().clientWidth, H = innerHeight, m = 36;
+  const topY = Math.max($("chips").getBoundingClientRect().bottom, 0), sheetPx = H * SNAPS[1], sheetTop = H - sheetPx;
+  const vy = (topY + sheetTop) / 2, halfW = W / 2 - m, halfH = (sheetTop - topY) / 2 - m;
+  if (halfW <= 0 || halfH <= 0) return;
+  const p = map.project([f.lon, f.lat]), dx = Math.abs(p.x - W / 2), dy = Math.abs(p.y - vy);
+  const k = Math.min(1, dx ? halfW / dx : 1, dy ? halfH / dy : 1);       // how much smaller the map must get
+  if (k >= 1) return;                                                      // already in view: leave the map alone
+  const here = map.unproject([W / 2, vy]);
+  map.easeTo({center: here, zoom: Math.max(map.getMinZoom(), map.getZoom() + Math.log2(k)), padding: {top: topY, bottom: sheetPx, left: 0, right: 0}, duration: 500, essential: true});
+}
+function select(f, fromList) {
   clearTimeout(_lowerTimer);                                       // the sheet is about to go to the middle, not down
   if (document.activeElement === $("search")) { keepSheetUp = true; $("search").blur(); }
   if (!S.sel) { S.snapBefore = S.snap; S.listScroll = $("body").scrollTop; }      // the height and scroll position to come back to
   S.sel = f; render();
-  sheet.classList.add("rise"); setSnap(1);                 // rises slowly
-  setTimeout(() => sheet.classList.remove("rise"), 800);
+  sheet.classList.add("rise"); setSnap(1);                 // quick rise
+  setTimeout(() => sheet.classList.remove("rise"), 400);
   highlight(f);
+  if (fromList) zoomOutToShow(f);
   $("body").scrollTop = 0;
 }
 
