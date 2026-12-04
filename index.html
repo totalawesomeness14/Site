@@ -71,7 +71,7 @@ html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font:16p
 #body{flex:1;overflow-y:auto;overscroll-behavior:contain;padding-bottom:calc(env(safe-area-inset-bottom) + 12px)}
 .row{display:flex;gap:12px;align-items:center;width:100%;min-height:64px;padding:10px 14px;border:0;border-bottom:1px solid var(--line);background:none;color:inherit;font:inherit;text-align:left;content-visibility:auto;contain-intrinsic-size:auto 78px}
 .ic{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:20px}
-.wc{background:var(--wc)}.water{background:var(--water)}
+.wc{background:var(--wc)}.water{background:var(--water)}.ic.alert{background:#f59e0b}
 .tx{flex:1;min-width:0}
 .nm{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sub{font-size:14px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -165,7 +165,7 @@ const dotPaint = () => {
   const c = palette();
   return {
     "circle-radius": 9,
-    "circle-color": ["case", ["==", ["get", "closed"], 1], "#9ca3af", ["==", ["get", "kind"], "water"], c.water, c.wc],
+    "circle-color": ["case", ["==", ["get", "closed"], 1], "#9ca3af", ["==", ["get", "alert"], 1], "#f59e0b", ["==", ["get", "kind"], "water"], c.water, c.wc],
     "circle-opacity": ["case", ["==", ["get", "closed"], 1], 0.7, 1],
     "circle-stroke-width": 2, "circle-stroke-color": "#ffffff",
     "circle-stroke-opacity": ["case", ["==", ["get", "closed"], 1], 0.7, 1]
@@ -246,7 +246,8 @@ function toItem(f, kind, i) {
     hours: hourKey ? props[hourKey] : null,
     access: Object.entries(props).some(([k, v]) => /access|universal/.test(norm(k)) && !negative(v))
       || /accessible|universal/i.test(Object.entries(props).filter(([k]) => /type/i.test(k)).map(([, v]) => v).join(" ")),
-    extras: Object.entries(props).filter(([k]) => !used.has(norm(k)) && !norm(k).includes("hour"))
+    extras: Object.entries(props).filter(([k, v]) => !used.has(norm(k)) && !norm(k).includes("hour")
+        && !(norm(k) === "type" && /^(bottle filling station|washroom building)$/i.test(v.trim())))   // these two repeat what the Bottle refill tag and the Washroom heading already say
       .map(([k, v]) => [k.replace(/_/g, " ").replace(/\b\w/g, m => m.toUpperCase()), v])
   };
 }
@@ -319,6 +320,7 @@ async function refreshLayer(prevHash) {
   } catch (e) { /* keep the saved copy */ }
 }
 
+const isAlert = f => !!(f.live && f.live.status === 2 && !liveClosed(f.live));   // a partial service alert, not a full closure
 const PARTIAL = /\b(east|west|north|south|men|women|male|female|girls|boys|accessible|universal|stall|stalls|sink|sinks|one|single|partial|some|except|only|upper|lower|left|right|side)\b/i;
 function liveClosed(L) {           // true when the City's alert means the whole place is closed
   if (L.status === 0) return true;
@@ -709,7 +711,7 @@ function setPins(quiet) {
   _pinSig = stateSig();
   const data = {type: "FeatureCollection", features: S.items.map((f, i) => {
     const st = openState(f);
-    return {type: "Feature", geometry: {type: "Point", coordinates: [f.lon, f.lat]}, properties: {i, kind: f.kind, closed: st === false ? 1 : 0, open: st === true ? 1 : 0, bottle: f.bottle ? 1 : 0, access: f.access ? 1 : 0}};
+    return {type: "Feature", geometry: {type: "Point", coordinates: [f.lon, f.lat]}, properties: {i, kind: f.kind, closed: st === false ? 1 : 0, alert: isAlert(f) ? 1 : 0, open: st === true ? 1 : 0, bottle: f.bottle ? 1 : 0, access: f.access ? 1 : 0}};
   })};
   if (!quiet) {                                            // start invisible…
     for (const k of ["circle-opacity", "circle-stroke-opacity"]) { map.setPaintProperty("dots", k + "-transition", {duration: 0}); map.setPaintProperty("dots", k, 0); }
@@ -767,6 +769,7 @@ function fillDebug() {
 }
 
 let _listSig = "", _rowList = [];
+for (const ev of ["pointerdown", "mousedown"]) $("listView").addEventListener(ev, e => { if (e.target.closest(".row") && document.activeElement === $("search")) e.preventDefault(); });
 $("listView").addEventListener("click", e => {
   const row = e.target.closest(".row");
   if (row && _rowList[+row.dataset.i]) select(_rowList[+row.dataset.i][0]);
@@ -814,7 +817,7 @@ function render() {
   }
   lv.innerHTML = list.length ? list.map(([f, d], i) => `
     <button class="row" data-i="${i}">
-      <div class="ic ${kindClass(f)}">${icon(f)}</div>
+      <div class="ic ${kindClass(f)}${isAlert(f) ? " alert" : ""}">${icon(f)}</div>
       <div class="tx"><div class="nm">${esc(f.name)}</div><div class="sub">${esc(f.address || kindLabel(f))}</div>${f.dup ? `<div class="sub" style="color:var(--fg);opacity:.85">${esc(whereLabel(f))}</div>` : ""}${openPill(f)} ${pill(f.status)}${f.bottle ? ' <span class="pill blue">🚰 Bottle refill</span>' : ""}${f.access ? " ♿" : ""}${updated(f) ? `<div class="sub" style="font-size:12px">Updated ${esc(updated(f))}</div>` : ""}</div>
       <div class="dist">${fmt(d)}</div></button>`).join("") + `<div class="foot">${esc(sourceNote)} Map © OpenStreetMap contributors.
       <details id="dbg"><summary>Debug info</summary><div id="dbgbody"></div></details></div>`
@@ -824,7 +827,7 @@ function render() {
 
 function highlight(f) {
   if (!mapReady) return;
-  map.getSource("sel").setData(f ? {type: "FeatureCollection", features: [{type: "Feature", geometry: {type: "Point", coordinates: [f.lon, f.lat]}, properties: {kind: f.kind, closed: openState(f) === false ? 1 : 0}}]} : EMPTY);
+  map.getSource("sel").setData(f ? {type: "FeatureCollection", features: [{type: "Feature", geometry: {type: "Point", coordinates: [f.lon, f.lat]}, properties: {kind: f.kind, closed: openState(f) === false ? 1 : 0, alert: isAlert(f) ? 1 : 0}}]} : EMPTY);
 }
 // Fly so the point sits in the middle of the map area that stays visible above the sheet (40 px higher than dead centre)
 function flyAbove(lat, lon, z, sheetPx, seconds) {
@@ -840,6 +843,8 @@ function closeDetail() {
   $("body").scrollTop = S.listScroll || 0;                // back to where you were in the list
 }
 function select(f) {
+  clearTimeout(_lowerTimer);                                       // the sheet is about to go to the middle, not down
+  if (document.activeElement === $("search")) { keepSheetUp = true; $("search").blur(); }
   if (!S.sel) { S.snapBefore = S.snap; S.listScroll = $("body").scrollTop; }      // the height and scroll position to come back to
   S.sel = f; render();
   sheet.classList.add("rise"); setSnap(1);                 // rises slowly
@@ -895,15 +900,17 @@ $("search").addEventListener("click", () => {
   setSnap(2);                             // so the sheet can now animate smoothly
   setTimeout(() => { if (document.activeElement === proxy) box.focus({preventScroll: true}); }, 320);   // hand over to the real box (keyboard stays up)
 });
+let _lowerTimer = 0;
+function lowerSheetSoon() { clearTimeout(_lowerTimer); _lowerTimer = setTimeout(lowerSheet, 200); }
 function lowerSheet() {                 // keyboard closed: bring the sheet back down, more slowly than it went up
   sheet.classList.add("slow");
   setSnap(preSnap);
   setTimeout(() => sheet.classList.remove("slow"), 420);
 }
-$("proxy").addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== $("search")) lowerSheet(); }, 0));
+$("proxy").addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== $("search")) lowerSheetSoon(); }, 0));
 $("search").onfocus = () => { if (S.snap !== 2) { preSnap = S.snap; setSnap(2); } };
 let keepSheetUp = false;
-$("search").onblur = () => { if (keepSheetUp) { keepSheetUp = false; return; } lowerSheet(); };
+$("search").onblur = () => { if (keepSheetUp) { keepSheetUp = false; return; } lowerSheetSoon(); };
 // Pressing Search closes the keyboard; with something typed the sheet stays up so the results stay in view
 $("search").onkeydown = e => { if (e.key === "Enter") { keepSheetUp = !!e.target.value.trim(); e.target.blur(); } };   // empty search: the sheet comes back down
 
