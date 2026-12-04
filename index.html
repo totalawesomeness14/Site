@@ -56,6 +56,8 @@ html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font:16p
 #loc{display:grid;place-items:center;padding:0;flex:none;width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.55);background:color-mix(in srgb,var(--chip) 50%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:var(--muted);font-size:22px;box-shadow:0 1px 4px rgba(0,0,0,.25)}
 .maplibregl-ctrl-attrib{font-size:10px}
 #sheet{position:fixed;left:0;right:0;bottom:0;z-index:1001;height:var(--h,32dvh);height:var(--h,32vh);background:var(--bg);background:color-mix(in srgb,var(--bg) 75%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-radius:18px 18px 0 0;box-shadow:0 -2px 12px rgba(0,0,0,.25);display:flex;flex-direction:column;transition:height .25s ease}
+#area{position:absolute;left:50%;bottom:calc(100% + 12px);transform:translateX(-50%);min-height:44px;padding:0 18px;border:0;border-radius:22px;background:var(--chip);color:var(--accent);font:600 15px/1 inherit;font-family:inherit;white-space:nowrap;box-shadow:0 1px 6px rgba(0,0,0,.35)}
+#area[hidden]{display:none}
 #sheet.drag{transition:none}
 #sheet.slow{transition:height .33s ease}
 #sheet.rise{transition:height .7s ease}
@@ -100,6 +102,7 @@ dl{margin:0}dt{font-size:12px;text-transform:uppercase;letter-spacing:.04em;colo
 </div>
 <input id="proxy" aria-hidden="true" tabindex="-1" autocomplete="off" style="position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;border:0;padding:0;font-size:16px;pointer-events:none">
 <section id="sheet">
+  <button id="area" type="button" hidden>Search this area</button>
   <div id="handle"><i></i></div>
   <div class="srow" id="srow">
   <button id="loc" aria-label="My location"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><path d="M12 2.5v3.5M12 18v3.5M2.5 12H6M18 12h3.5"/></svg></button>
@@ -934,6 +937,24 @@ if (navigator.permissions && navigator.permissions.query) {
     sync(); st.onchange = sync;
   }).catch(() => {});
 }
+function setMe(lat, lon) {                 // the blue location dot
+  if (!map) return;
+  if (me) me.setLngLat([lon, lat]);
+  else { const el = document.createElement("div"); el.className = "me"; el.innerHTML = '<span class="pulse"></span><span class="dot"></span>'; me = new maplibregl.Marker({element: el}).setLngLat([lon, lat]).addTo(map); }
+}
+// "Search this area" (only while location isn't shared): drop the dot in the middle of the map you can see, between the top bar and the sheet
+function syncAreaBtn() { $("area").hidden = $("loc").classList.contains("on") || S.snap === 2 || !!S.sel; }
+$("area").onclick = () => {
+  if (!map) return;
+  const r = map.getContainer().getBoundingClientRect();
+  const topY = Math.max($("chips").getBoundingClientRect().bottom, 0), sheetY = sheet.getBoundingClientRect().top;
+  const c = map.unproject([r.width / 2, (topY + sheetY) / 2 - r.top]);
+  S.pos = [c.lat, c.lng];
+  setMe(c.lat, c.lng);
+  updateDistances(); renderSoon();
+  $("body").scrollTop = 0;                  // nearest places first
+};
+new MutationObserver(syncAreaBtn).observe($("loc"), {attributes: true, attributeFilter: ["class"]});
 function locate(fly) {
   if (!navigator.geolocation) return toast("Location isn’t available in this browser.", 4000);
   navigator.geolocation.getCurrentPosition(p => {
@@ -941,8 +962,7 @@ function locate(fly) {
     $("loc").classList.add("on");
     updateDistances();
     if (map) {
-      if (me) me.setLngLat([S.pos[1], S.pos[0]]);
-      else { const el = document.createElement("div"); el.className = "me"; el.innerHTML = '<span class="pulse"></span><span class="dot"></span>'; me = new maplibregl.Marker({element: el}).setLngLat([S.pos[1], S.pos[0]]).addTo(map); }
+      setMe(S.pos[0], S.pos[1]);
     }
     if (fly || (!centered && Date.now() - lastListScroll > 2000)) flyAbove(S.pos[0], S.pos[1], fly ? 13 : (map ? map.getZoom() : 12), sheet.offsetHeight, fly ? .8 : 2.4);   // the location button zooms in; the first automatic fix only moves there
     centered = true; renderSoon();
@@ -959,7 +979,7 @@ function lockMap(on) {
 }
 sheet.addEventListener("touchstart", () => lockMap(true), {passive: true});
 for (const ev of ["touchend", "touchcancel"]) sheet.addEventListener(ev, () => lockMap(false), {passive: true});
-function setSnap(i) { S.snap = i; sheet.style.setProperty("--h", SNAPS[i] * 100 + "vh"); }
+function setSnap(i) { S.snap = i; sheet.style.setProperty("--h", SNAPS[i] * 100 + "vh"); syncAreaBtn(); }
 setSnap(0);
 let startY = 0, startH = 0, moved = false;
 $("handle").addEventListener("pointerdown", e => {
