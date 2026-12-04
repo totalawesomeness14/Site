@@ -81,7 +81,8 @@ html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font:16p
 .green{background:#16a34a26;color:#15803d}.red{background:#dc262626;color:#dc2626}.orange{background:#f59e0b26;color:#d97706}
 .blue{background:#0284c726;color:#0284c7}
 .purple{background:#7c3aed26;color:#7c3aed}
-@media (prefers-color-scheme:dark){.green{color:#16a34a}.blue{background:#38bdf826;color:#38bdf8}.purple{background:#a78bfa26;color:#a78bfa}}
+.teal{background:#0d948826;color:#0f766e}
+@media (prefers-color-scheme:dark){.green{color:#16a34a}.blue{background:#38bdf826;color:#38bdf8}.purple{background:#a78bfa26;color:#a78bfa}.teal{background:#2dd4bf26;color:#2dd4bf}}
 .detail{padding:4px 16px 16px}
 .back{min-height:44px;padding:0;border:0;background:none;color:var(--accent);font-size:16px;font-weight:600;font-family:inherit}
 .detail h2{margin:4px 0 6px;font-size:22px}
@@ -243,6 +244,7 @@ function toItem(f, kind, i) {
   }
   return {
     id: kind + i, kind, lat, lon, address,
+    fountain: Object.entries(props).some(([k, v]) => norm(k) === "type" && /drinking fountain/i.test(String(v))),
     bottle: /bottle|refill|fill(er|ing)/i.test(Object.entries(props).filter(([k]) => /type|categ|alternative|name|detail|descr/i.test(k)).map(([, v]) => v).join(" ")),
     props,
     assetId: find(["assetid"]),
@@ -258,7 +260,7 @@ function toItem(f, kind, i) {
     access: Object.entries(props).some(([k, v]) => /access|universal/.test(norm(k)) && !negative(v))
       || /accessible|universal/i.test(Object.entries(props).filter(([k]) => /type/i.test(k)).map(([, v]) => v).join(" ")),
     extras: Object.entries(props).filter(([k, v]) => !used.has(norm(k)) && !norm(k).includes("hour")
-        && !(norm(k) === "type" && /^(bottle filling station|washroom building|all[- ]gender washroom)$/i.test(v.trim())))   // these repeat what the Bottle refill tag and the Washroom heading already say
+        && !(norm(k) === "type" && /^(bottle filling station|washroom building|all[- ]gender washroom|drinking fountain)$/i.test(v.trim())))   // these repeat what the Bottle refill tag and the Washroom heading already say
       .map(([k, v]) => [k.replace(/_/g, " ").replace(/\b\w/g, m => m.toUpperCase()), v])
   };
 }
@@ -720,7 +722,10 @@ function hoursSummary(f) {
 function hoursBlock(f) {
   if (!f.hours) return "";
   const lines = hoursSummary(f);
-  const body = lines ? lines.map(esc).join("<br>") : esc(f.hours).replace(/; /g, "<br>");
+  // "View centre hours" only points to the City's page for the place, so make it a link when the place has one
+  const pointer = !lines && /^(view|see|check)\b.*\bhours\b/i.test(f.hours.trim()) && f.url && /^https?:/i.test(f.url);
+  const body = pointer ? `<a href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">${esc(f.hours)} ›</a>`
+    : lines ? lines.map(esc).join("<br>") : esc(f.hours).replace(/; /g, "<br>");
   return `<dt>Hours</dt><dd>${body}</dd>`;
 }
 
@@ -738,7 +743,7 @@ function offSeason(f) {
   return seasonFlags(segs, m).every(x => x === false);
 }
 
-function updated(f) {
+function updated(f, relativeOnly) {       // relativeOnly (the list): "30 hours ago" without the date
   const m = f.live && f.live.posted && String(f.live.posted).match(/(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
   if (!m) return "";
   const d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
@@ -749,6 +754,7 @@ function updated(f) {
     : days <= 61 ? Math.round(days) + " days ago"                       // up to two months: days
     : months <= 13 ? months + " months ago"                              // then months, up to 13
     : Math.floor(months / 12) + (months < 24 ? " year ago" : " years ago");   // longer than that: years
+  if (relativeOnly && rel) return rel;
   return when + (rel ? " (" + rel + ")" : "");
 }
 
@@ -857,7 +863,7 @@ function render() {
       <button class="back" id="back">‹ Back to list</button>
       <div class="sub">${icon(f)} ${kindLabel(f)}<span id="dAway">${away(f)}</span></div>
       <h2>${esc(f.name)}</h2>
-      ${openPill(f)} ${pill(f.status)} ${f.bottle ? '<span class="pill blue" data-act="bottle">🚰 Bottle refill</span>' : ""} ${f.access ? '<span class="pill purple">♿ Accessible</span>' : ""}
+      ${openPill(f)} ${pill(f.status)} ${f.bottle ? '<span class="pill blue" data-act="bottle">🚰 Bottle refill</span>' : ""} ${f.fountain ? '<span class="pill teal" data-act="water">💧 Drinking fountain</span>' : ""} ${f.access ? '<span class="pill purple">♿ Accessible</span>' : ""}
       <div class="btns"><a class="btn" href="${directionsUrl(f)}" target="_blank" rel="noopener noreferrer">Directions</a>
       ${f.url && /^https?:/i.test(f.url) ? `<a class="btn alt" href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">Website</a>` : ""}</div>
       <dl>
@@ -890,7 +896,7 @@ function render() {
   lv.innerHTML = list.length ? list.map(([f, d], i) => `
     <button class="row" data-i="${i}">
       <div class="ic ${kindClass(f)}${isAlert(f) ? " alert" : ""}">${icon(f)}</div>
-      <div class="tx"><div class="nm">${esc(f.name)}</div><div class="sub">${esc(f.address || kindLabel(f))}</div>${openPill(f)} ${pill(f.status)}${f.bottle ? ' <span class="pill blue" data-act="bottle">🚰 Bottle refill</span>' : ""}${f.access ? " ♿" : ""}${updated(f) ? `<div class="sub" style="font-size:12px">Updated ${esc(updated(f))}</div>` : ""}</div>
+      <div class="tx"><div class="nm">${esc(f.name)}</div><div class="sub">${esc(f.address || kindLabel(f))}</div>${openPill(f)} ${pill(f.status)}${f.fountain ? ' <span class="pill teal" data-act="water">💧 Drinking fountain</span>' : ""}${f.bottle ? ' <span class="pill blue" data-act="bottle">🚰 Bottle refill</span>' : ""}${f.access ? " ♿" : ""}${updated(f) ? `<div class="sub" style="font-size:12px">Updated ${esc(updated(f, true))}</div>` : ""}</div>
       <div class="dist">${S.pos ? fmt(d) : ""}</div></button>`).join("") + `<div class="foot">${esc(sourceNote)} Map © OpenStreetMap contributors.
       <details id="dbg"><summary>Debug info</summary><div id="dbgbody"></div></details></div>`
     : `<div class="empty">${S.items.length ? "No matches." : "Loading…"}</div>`;
@@ -968,6 +974,7 @@ function pillAction(e) {
   const p = e.target.closest("[data-act]"); if (!p) return false;
   if (p.dataset.act === "open" && !S.openOnly) setOpenOnly(true);
   if (p.dataset.act === "bottle" && S.filter !== "bottle") setCategory("bottle");
+  if (p.dataset.act === "water" && S.filter !== "water") setCategory("water");
   return true;
 }
 $("detailView").addEventListener("click", pillAction);
