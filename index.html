@@ -50,11 +50,11 @@ html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font:16p
 .chip{background:rgba(255,255,255,.55);background:color-mix(in srgb,var(--chip) 50%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
 .chip.on{background:rgba(79,70,229,.85);background:color-mix(in srgb,var(--accent) 85%,transparent);color:#fff}
 .chip.toggle.on{background:rgba(22,163,74,.85)}
-#toast{white-space:pre-wrap;word-break:break-word;max-height:30vh;overflow:auto;margin:6px 12px 0;padding:10px 14px;border-radius:12px;background:var(--chip);background:color-mix(in srgb,var(--chip) 72%,transparent);box-shadow:0 1px 4px rgba(0,0,0,.25);font-size:14px;display:none}
+#toast{white-space:pre-wrap;word-break:break-word;max-height:30vh;overflow:auto;margin:6px 12px 0;padding:10px 14px;border-radius:12px;background:rgba(255,255,255,.55);background:color-mix(in srgb,var(--chip) 50%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);box-shadow:0 1px 4px rgba(0,0,0,.25);font-size:14px;display:none}
 #loc{display:grid;place-items:center;padding:0;flex:none;width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.55);background:color-mix(in srgb,var(--chip) 50%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:var(--muted);font-size:22px;box-shadow:0 1px 4px rgba(0,0,0,.25)}
 .maplibregl-ctrl-attrib{font-size:10px}
 #sheet{position:fixed;left:0;right:0;bottom:0;z-index:1001;height:var(--h,32dvh);height:var(--h,32vh);background:var(--bg);background:color-mix(in srgb,var(--bg) 75%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-radius:18px 18px 0 0;box-shadow:0 -2px 12px rgba(0,0,0,.25);display:flex;flex-direction:column;transition:height .25s ease}
-#area{position:absolute;left:50%;bottom:calc(100% + 12px);transform:translateX(-50%);min-height:44px;padding:0 18px;border:0;border-radius:22px;background:var(--chip);background:color-mix(in srgb,var(--chip) 72%,transparent);color:var(--accent);font:600 15px/1 inherit;font-family:inherit;white-space:nowrap;box-shadow:0 1px 6px rgba(0,0,0,.35)}
+#area{position:absolute;left:50%;bottom:calc(100% + 12px);transform:translateX(-50%);min-height:44px;padding:0 18px;border:0;border-radius:22px;background:rgba(255,255,255,.55);background:color-mix(in srgb,var(--chip) 50%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:var(--accent);font:600 15px/1 inherit;font-family:inherit;white-space:nowrap;box-shadow:0 1px 6px rgba(0,0,0,.35)}
 #area[hidden]{display:none}
 #sheet.drag{transition:none}
 #sheet.slow{transition:height .33s ease}
@@ -258,7 +258,7 @@ function toItem(f, kind, i) {
     access: Object.entries(props).some(([k, v]) => /access|universal/.test(norm(k)) && !negative(v))
       || /accessible|universal/i.test(Object.entries(props).filter(([k]) => /type/i.test(k)).map(([, v]) => v).join(" ")),
     extras: Object.entries(props).filter(([k, v]) => !used.has(norm(k)) && !norm(k).includes("hour")
-        && !(norm(k) === "type" && /^(bottle filling station|washroom building)$/i.test(v.trim())))   // these two repeat what the Bottle refill tag and the Washroom heading already say
+        && !(norm(k) === "type" && /^(bottle filling station|washroom building|all[- ]gender washroom)$/i.test(v.trim())))   // these repeat what the Bottle refill tag and the Washroom heading already say
       .map(([k, v]) => [k.replace(/_/g, " ").replace(/\b\w/g, m => m.toUpperCase()), v])
   };
 }
@@ -326,6 +326,7 @@ async function refreshLayer(prevHash) {
     if (hash === prevHash) return;
     const items = itemsFromFeatures(slim);
     markDuplicates(items); S.items = items; updateDistances();
+    if (S.sel) S.sel = items.find(x => x.assetId === S.sel.assetId && x.name === S.sel.name) || S.sel;      // keep the open page on the refreshed copy of its place
     if (S.lastStatus) applyStatuses(S.lastStatus);
     setPins(true); applyFilter(); renderSoon();
   } catch (e) { /* keep the saved copy */ }
@@ -461,14 +462,15 @@ function applyStatuses(results) {
   sourceNote += " Status — " + notes.join("; ") + ".";
 }
 
-let _renderQueued = false;
+let _renderQueued = false, _detailVer = -1;      // _detailVer: the status version the open detail page was drawn with
 function renderSoon() {                     // several triggers in the same moment give one redraw
   if (_renderQueued) return;
   _renderQueued = true;
   requestAnimationFrame(() => {
     _renderQueued = false;
     if (!S.sel) render();
-    else { const el = $("dAway"); if (el) el.textContent = away(S.sel); }      // a place is open: just fill in its distance
+    else if (_detailVer !== STATE_VER) { const y = $("body").scrollTop; render(); $("body").scrollTop = y; }   // new statuses arrived while a place is open: redraw its badge, hours and notes in place
+    else { const el = $("dAway"); if (el) el.textContent = away(S.sel); }      // otherwise just fill in its distance
   });
 }
 
@@ -692,6 +694,7 @@ function hoursSummary(f) {
   const now = torontoNow();
   const today = windowsOn(raw, now.day, now.month);
   const label = ws => ws.map(w => w.all ? "Open 24 hours" : fmtClock(w.start) + " to " + fmtClock(w.end)).join(" & ");
+  if (/closed/i.test(raw) && !raw.split(/[;\n|]|\s\/\s/).some(hasTimes)) return null;     // a plain note like "Closed until May": show it as written
   const cityClosed = f.live && liveClosed(f.live);
   const seasonClosed = cityClosed ? /season/i.test(f.live.reason) : offSeason(f);
   if (today.length && !seasonClosed) {
@@ -866,6 +869,7 @@ function render() {
         ${f.extras.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}
       </dl></div>`;
     lv.hidden = true; dv.hidden = false;
+    _detailVer = STATE_VER;
     $("back").onclick = closeDetail;
     return;
   }
