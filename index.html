@@ -391,6 +391,21 @@ async function portalRows(src) {
 function fetchStatuses() {
   return Promise.all(STATUS_SOURCES.map(src => portalRows(src).then(res => ({src, res}), err => ({src, err}))));
 }
+// Where a status row is: its point geometry, else latitude/longitude columns; null when it has neither (or they aren't plain lat/lon)
+function rowLatLon(x) {
+  const p = x.properties || {};
+  let c = x.geometry && x.geometry.coordinates;
+  while (Array.isArray(c) && Array.isArray(c[0])) c = c[0];
+  let la, lo;
+  if (Array.isArray(c)) { lo = +c[0]; la = +c[1]; }
+  else { la = +(p.LATITUDE ?? p.latitude ?? p.LAT ?? p.lat); lo = +(p.LONGITUDE ?? p.longitude ?? p.LONG ?? p.LON ?? p.lon ?? p.lng); }
+  return isFinite(la) && isFinite(lo) && la && lo && Math.abs(la) <= 90 && Math.abs(lo) <= 180 ? [la, lo] : null;
+}
+const metresBetween = (la1, lo1, la2, lo2) => {
+  const k = Math.PI / 180, dy = (la2 - la1) * k * 6371000, dx = (lo2 - lo1) * k * 6371000 * Math.cos((la1 + la2) / 2 * k);
+  return Math.hypot(dx, dy);
+};
+const LOCATION_MATCH_M = 20;               // a status with no matching ID or name still counts if it sits within this many metres of a place of the same kind
 // Attach the statuses to the places (no drawing here: the caller draws once afterwards)
 function applyStatuses(results) {
   S.lastStatus = results;
@@ -402,7 +417,8 @@ function applyStatuses(results) {
       if (err) throw err;
       const {features, via, modified} = res;
       const pool = S.items.filter(f => f.kind === src.kind);
-      const rows = features.map(x => x.properties || {}).filter(p => p.Status != null && p.Status !== "");
+      const coordOf = new Map();            // row -> [lat, lon], for the fallback below
+      const rows = features.filter(x => x.properties && x.properties.Status != null && x.properties.Status !== "").map(x => { coordOf.set(x.properties, rowLatLon(x)); return x.properties; });
       if (!rows.length) throw new Error("no Status column");
       S.feedRows.push(...rows.map(e => ({feed: src.kind, ...e})));
       const byAsset = new Map(), byName = new Map();
@@ -412,14 +428,32 @@ function applyStatuses(results) {
         if (e.AssetID != null) byAsset.set(String(e.AssetID), info);
         for (const n of [e.AssetName, e.ALTERNATIVE_NAME]) if (n) byName.set(norm(String(n)), info);
       }
-      const used = new Set();
+      const used = new Set(), keyMatched = new Set();
       for (const f of pool) {
         const info = (f.assetId && byAsset.get(f.assetId)) || f.nameKeys.map(k => byName.get(k)).find(Boolean);
-        if (info) { f.live = info; used.add(info); }
+        if (info) { f.live = info; used.add(info); keyMatched.add(f); }
       }
-      const miss = rows.filter(e => { const i = byAsset.get(String(e.ASSET_ID ?? e.AssetID)) || byName.get(norm(String(e.AssetName || e.ALTERNATIVE_NAME || ""))); return !i || !used.has(i); });
+      // Fallback: a status whose ID and name matched nothing is paired with the nearest not-yet-matched place of the same kind within 20 m
+      const byLocation = new Set();
+      const open = pool.filter(f => !keyMatched.has(f));
+      for (const e of rows) {
+        const i0 = byAsset.get(String(e.ASSET_ID ?? e.AssetID)) || byName.get(norm(String(e.AssetName || e.ALTERNATIVE_NAME || "")));
+        if (i0 && used.has(i0)) continue;                          // this row already reached a place by ID or name
+        const at = coordOf.get(e); if (!at) continue;
+        let best = null, bd = LOCATION_MATCH_M;
+        for (const f of open) {
+          if (!isFinite(f.lat) || !isFinite(f.lon)) continue;
+          const d = metresBetween(at[0], at[1], f.lat, f.lon);
+          if (d <= bd) { bd = d; best = f; }
+        }
+        if (!best) continue;
+        open.splice(open.indexOf(best), 1);                        // one status per place
+        best.live = {status: Number(e.Status), reason: clean(e.Reason), comments: clean(e.Comments), posted: clean(e.PostedDate).replace("T", " ")};
+        used.add(best.live); byLocation.add(e);
+      }
+      const miss = rows.filter(e => { if (byLocation.has(e)) return false; const i = byAsset.get(String(e.ASSET_ID ?? e.AssetID)) || byName.get(norm(String(e.AssetName || e.ALTERNATIVE_NAME || ""))); return !i || !used.has(i); });
       S.unmatched.push(...miss.map(e => `[${src.kind}] ${e.ASSET_ID ?? e.AssetID} | ${e.AssetName || e.ALTERNATIVE_NAME} | status ${e.Status}`));
-      notes.push(src.kind + ": " + used.size + "/" + rows.length + " matched, " + (via === "portal" ? "live from the Open Data portal" : "portal copy" + (modified ? " from " + modified : "")));
+      notes.push(src.kind + ": " + used.size + "/" + rows.length + " matched" + (byLocation.size ? " (" + byLocation.size + " by location)" : "") + ", " + (via === "portal" ? "live from the Open Data portal" : "portal copy" + (modified ? " from " + modified : "")));
     } catch (e) {
       notes.push(src.kind + ": no status data (" + (e.message || e) + ")");
     }
@@ -879,7 +913,6 @@ function select(f) {
   S.sel = f; render();
   sheet.classList.add("rise"); setSnap(1);                 // rises slowly
   setTimeout(() => sheet.classList.remove("rise"), 800);
-  flyAbove(f.lat, f.lon, Math.max(map ? map.getZoom() : 0, 14), innerHeight * SNAPS[1], 1.2);
   highlight(f);
   $("body").scrollTop = 0;
 }
