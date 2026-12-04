@@ -79,10 +79,10 @@ html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font:16p
 .sub{font-size:14px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dist{font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
 .pill{display:inline-block;margin-top:2px;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:600}
-.green{background:#16a34a26;color:#16a34a}.red{background:#dc262626;color:#dc2626}.orange{background:#f59e0b26;color:#d97706}
+.green{background:#16a34a26;color:#15803d}.red{background:#dc262626;color:#dc2626}.orange{background:#f59e0b26;color:#d97706}
 .blue{background:#0284c726;color:#0284c7}
 .purple{background:#7c3aed26;color:#7c3aed}
-@media (prefers-color-scheme:dark){.blue{background:#38bdf826;color:#38bdf8}.purple{background:#a78bfa26;color:#a78bfa}}
+@media (prefers-color-scheme:dark){.green{color:#16a34a}.blue{background:#38bdf826;color:#38bdf8}.purple{background:#a78bfa26;color:#a78bfa}}
 .detail{padding:4px 16px 16px}
 .back{min-height:44px;padding:0;border:0;background:none;color:var(--accent);font-size:16px;font-weight:600;font-family:inherit}
 .detail h2{margin:4px 0 6px;font-size:22px}
@@ -129,6 +129,13 @@ const themeMeta = document.querySelector('meta[name="theme-color"]');
 const darkQuery = matchMedia("(prefers-color-scheme: dark)");      // the one place the page asks whether dark mode is on
 const syncTheme = () => themeMeta.setAttribute("content", darkQuery.matches ? "#1c1c1e" : "#ffffff");
 syncTheme();
+// fetch that gives up after 15 seconds instead of hanging on a bad connection (the error then shows with "Tap to retry")
+function tfetch(url, opts) {
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), 15000);
+  return fetch(url, Object.assign({}, opts, {signal: ac.signal}))
+    .catch(e => { throw (e && e.name === "AbortError") ? new Error("timed out") : e; })
+    .finally(() => clearTimeout(t));
+}
 const S = {byDist: [], shown: [], openOnly: false, feedRows: [], unmatched: [], items: [], filter: "all", q: "", pos: null, sel: null, snap: 0};
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
@@ -182,6 +189,7 @@ function initDots() {
   map.addLayer({id: "sel-ring", type: "circle", source: "sel", paint: {"circle-radius": 12, "circle-color": "#f59e0b", "circle-opacity": 0, "circle-stroke-width": 2.5, "circle-stroke-color": "#f59e0b"}});
   map.addLayer({id: "sel-dot", type: "circle", source: "sel", paint: dotPaint()});     // the selected dot is drawn again on top, so it is never hidden by a neighbour
   map.on("click", onMapClick);
+  watchMapForArea();
   map.on("mousemove", e => { map.getCanvas().style.cursor = nearestDot(e.point) ? "pointer" : ""; });
   mapReady = true;
   if (S.items.length) { setPins(); applyFilter(); if (S.sel) highlight(S.sel); }
@@ -263,10 +271,10 @@ async function loadKind(src) {
   // Fallback: City Open Data portal (CKAN)
   for (const slug of src.slugs) {
     try {
-      const meta = await (await fetch(CKAN + slug)).json();
+      const meta = await (await tfetch(CKAN + slug)).json();
       const res = meta.result.resources.filter(r => (r.format || "").toLowerCase() === "geojson");
       const pick = res.find(r => (r.name || "").includes("4326")) || res[0];
-      const gj = await (await fetch(pick.url)).json();
+      const gj = await (await tfetch(pick.url)).json();
       try { localStorage.setItem("wf-" + src.kind, JSON.stringify(gj)); } catch (e) {}
       return fromGJ(gj);
     } catch (e) { errs.push(slug + ": " + String(e.message || e)); }
@@ -298,7 +306,7 @@ async function fetchLayerFeatures() {
   const feats = [];
   for (let offset = 0, n = 0; n < 15; n++) {
     const url = ARC + "?where=1%3D1&outFields=*&outSR=4326&f=geojson&resultOffset=" + offset + "&resultRecordCount=2000";
-    const r = await fetch(url);
+    const r = await tfetch(url);
     if (!r.ok) throw new Error("HTTP " + r.status);
     const gj = await r.json();
     if (gj.error) throw new Error(gj.error.message || "ArcGIS error");
@@ -345,7 +353,7 @@ async function portalRows(src) {
   const keysOf = fs => Object.keys((fs[0] || {}).properties || {}).slice(0, 10).join(",");
   // 1) the copy kept on this site (small, same origin, refreshed from the portal by the GitHub workflow)
   try {
-    const r = await fetch(src.file, {cache: "no-cache"});
+    const r = await tfetch(src.file, {cache: "no-cache"});
     if (!r.ok) throw new Error("HTTP " + r.status);
     const modified = r.headers.get("last-modified");
     const fs = (await r.json()).features || [];
@@ -355,7 +363,7 @@ async function portalRows(src) {
   // 2) straight from the Open Data portal, trying every GeoJSON file, then the data table
   for (const slug of src.slugs) {
     try {
-      const meta = await (await fetch(CKAN + slug)).json();
+      const meta = await (await tfetch(CKAN + slug)).json();
       const all = meta.result.resources;
       const geo = all.filter(r => (r.format || "").toLowerCase() === "geojson")
         .sort((x, y) => (y.name || "").includes("4326") - (x.name || "").includes("4326"));
@@ -365,9 +373,9 @@ async function portalRows(src) {
         try {
           let fs;
           if ((r.format || "").toLowerCase() === "geojson") {
-            fs = (await (await fetch(r.url)).json()).features || [];
+            fs = (await (await tfetch(r.url)).json()).features || [];
           } else {
-            const q = await (await fetch("https://ckan0.cf.opendata.inter.prod-toronto.ca/api/3/action/datastore_search?limit=5000&resource_id=" + r.id)).json();
+            const q = await (await tfetch("https://ckan0.cf.opendata.inter.prod-toronto.ca/api/3/action/datastore_search?limit=5000&resource_id=" + r.id)).json();
             fs = (q.result.records || []).map(rec => ({properties: rec}));
           }
           if (hasStatus(fs)) return {features: fs, via: "portal"};
@@ -424,7 +432,11 @@ let _renderQueued = false;
 function renderSoon() {                     // several triggers in the same moment give one redraw
   if (_renderQueued) return;
   _renderQueued = true;
-  requestAnimationFrame(() => { _renderQueued = false; if (!S.sel) render(); });
+  requestAnimationFrame(() => {
+    _renderQueued = false;
+    if (!S.sel) render();
+    else { const el = $("dAway"); if (el) el.textContent = away(S.sel); }      // a place is open: just fill in its distance
+  });
 }
 
 function markDuplicates(items) {
@@ -711,6 +723,7 @@ function dist(f) {
   const a = Math.sin((f.lat - la) * r / 2) ** 2 + Math.cos(la * r) * Math.cos(f.lat * r) * Math.sin((f.lon - lo) * r / 2) ** 2;
   return 12742000 * Math.asin(Math.sqrt(a));
 }
+const away = f => S.pos ? " · " + fmt(f.d) + " away" : "";     // no distance until your location (or the Search this area dot) is known
 const fmt = m => m < 1000 ? Math.round(m / 10) * 10 + " m" : (m / 1000).toFixed(1) + " km";
 const pill = s => { if (!s) return ""; const t = s.toLowerCase(); const c = /closed|out of service/.test(t) ? "red" : /open/.test(t) ? "green" : "orange"; return `<span class="pill ${c}">${esc(s)}</span>`; };
 const icon = f => f.kind === "water" ? "💧" : "🚻";
@@ -801,7 +814,7 @@ function render() {
     const f = S.sel;
     dv.innerHTML = `<div class="detail">
       <button class="back" id="back">‹ Back to list</button>
-      <div class="sub">${icon(f)} ${kindLabel(f)} · ${fmt(f.d)} away</div>
+      <div class="sub">${icon(f)} ${kindLabel(f)}<span id="dAway">${away(f)}</span></div>
       <h2>${esc(f.name)}</h2>
       ${openPill(f)} ${pill(f.status)} ${f.bottle ? '<span class="pill blue">🚰 Bottle refill</span>' : ""} ${f.access ? '<span class="pill purple">♿ Accessible</span>' : ""}
       <div class="btns"><a class="btn" href="${directionsUrl(f)}" target="_blank" rel="noopener noreferrer">Directions</a>
@@ -836,7 +849,7 @@ function render() {
     <button class="row" data-i="${i}">
       <div class="ic ${kindClass(f)}${isAlert(f) ? " alert" : ""}">${icon(f)}</div>
       <div class="tx"><div class="nm">${esc(f.name)}</div><div class="sub">${esc(f.address || kindLabel(f))}</div>${f.dup ? `<div class="sub" style="color:var(--fg);opacity:.85">${esc(whereLabel(f))}</div>` : ""}${openPill(f)} ${pill(f.status)}${f.bottle ? ' <span class="pill blue">🚰 Bottle refill</span>' : ""}${f.access ? " ♿" : ""}${updated(f) ? `<div class="sub" style="font-size:12px">Updated ${esc(updated(f))}</div>` : ""}</div>
-      <div class="dist">${fmt(d)}</div></button>`).join("") + `<div class="foot">${esc(sourceNote)} Map © OpenStreetMap contributors.
+      <div class="dist">${S.pos ? fmt(d) : ""}</div></button>`).join("") + `<div class="foot">${esc(sourceNote)} Map © OpenStreetMap contributors.
       <details id="dbg"><summary>Debug info</summary><div id="dbgbody"></div></details></div>`
     : `<div class="empty">${S.items.length ? "No matches." : "Loading…"}</div>`;
   _rowList = list;                                          // the rows are looked up here when one is tapped
@@ -943,7 +956,17 @@ function setMe(lat, lon) {                 // the blue location dot
   else { const el = document.createElement("div"); el.className = "me"; el.innerHTML = '<span class="pulse"></span><span class="dot"></span>'; me = new maplibregl.Marker({element: el}).setLngLat([lon, lat]).addTo(map); }
 }
 // "Search this area" (only while location isn't shared): drop the dot in the middle of the map you can see, between the top bar and the sheet
-function syncAreaBtn() { $("area").hidden = $("loc").classList.contains("on") || S.snap === 2 || !!S.sel; }
+// after pressing it, the button stays away until the map has been moved and then left still for one second
+let areaHold = false, areaMoved = false, areaTimer = 0;
+function syncAreaBtn() { $("area").hidden = areaHold || $("loc").classList.contains("on") || S.snap === 2 || !!S.sel; }
+function watchMapForArea() {
+  map.on("movestart", () => { clearTimeout(areaTimer); if (areaHold) areaMoved = true; });
+  map.on("moveend", () => {
+    if (!areaHold || !areaMoved) return;
+    clearTimeout(areaTimer);
+    areaTimer = setTimeout(() => { areaHold = false; areaMoved = false; syncAreaBtn(); }, 1000);
+  });
+}
 $("area").onclick = () => {
   if (!map) return;
   const r = map.getContainer().getBoundingClientRect();
@@ -953,6 +976,7 @@ $("area").onclick = () => {
   setMe(c.lat, c.lng);
   updateDistances(); renderSoon();
   $("body").scrollTop = 0;                  // nearest places first
+  areaHold = true; areaMoved = false; clearTimeout(areaTimer); syncAreaBtn();
 };
 new MutationObserver(syncAreaBtn).observe($("loc"), {attributes: true, attributeFilter: ["class"]});
 function locate(fly) {
@@ -966,7 +990,7 @@ function locate(fly) {
     }
     if (fly || (!centered && Date.now() - lastListScroll > 2000)) flyAbove(S.pos[0], S.pos[1], fly ? 13 : (map ? map.getZoom() : 12), sheet.offsetHeight, fly ? .8 : 2.4);   // the location button zooms in; the first automatic fix only moves there
     centered = true; renderSoon();
-  }, err => { if (err && err.code === 1) $("loc").classList.remove("on"); toast(err && err.code === 1 ? "Location permission denied. Showing downtown Toronto." : "Couldn’t get your location.", 4000); }, {enableHighAccuracy: true, timeout: 10000});
+  }, err => { if (err && err.code === 1) $("loc").classList.remove("on"); toast(err && err.code === 1 ? "Location permission denied." : "Couldn’t get your location.", 4000); }, {enableHighAccuracy: true, timeout: 10000});
 }
 $("loc").onclick = () => locate(true);
 
