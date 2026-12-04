@@ -79,7 +79,8 @@ html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font:16p
 .pill{display:inline-block;margin-top:2px;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:600}
 .green{background:#16a34a26;color:#16a34a}.red{background:#dc262626;color:#dc2626}.orange{background:#f59e0b26;color:#d97706}
 .blue{background:#0284c726;color:#0284c7}
-@media (prefers-color-scheme:dark){.blue{background:#38bdf826;color:#38bdf8}}
+.purple{background:#7c3aed26;color:#7c3aed}
+@media (prefers-color-scheme:dark){.blue{background:#38bdf826;color:#38bdf8}.purple{background:#a78bfa26;color:#a78bfa}}
 .detail{padding:4px 16px 16px}
 .back{min-height:44px;padding:0;border:0;background:none;color:var(--accent);font-size:16px;font-weight:600;font-family:inherit}
 .detail h2{margin:4px 0 6px;font-size:22px}
@@ -786,7 +787,7 @@ function render() {
       <button class="back" id="back">‹ Back to list</button>
       <div class="sub">${icon(f)} ${kindLabel(f)} · ${fmt(f.d)} away</div>
       <h2>${esc(f.name)}</h2>
-      ${openPill(f)} ${pill(f.status)} ${f.bottle ? '<span class="pill blue">🚰 Bottle refill</span>' : ""} ${f.access ? '<span class="pill green">♿ Accessible</span>' : ""}
+      ${openPill(f)} ${pill(f.status)} ${f.bottle ? '<span class="pill blue">🚰 Bottle refill</span>' : ""} ${f.access ? '<span class="pill purple">♿ Accessible</span>' : ""}
       <div class="btns"><a class="btn" href="${directionsUrl(f)}" target="_blank" rel="noopener noreferrer">Directions</a>
       ${f.url && /^https?:/i.test(f.url) ? `<a class="btn alt" href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">Website</a>` : ""}</div>
       <dl>
