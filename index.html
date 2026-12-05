@@ -36,6 +36,7 @@ html{-webkit-text-size-adjust:100%}
 #top.open{z-index:1002}
 .me{position:relative;width:26px;height:26px}
 .me .dot{position:absolute;inset:0;border-radius:50%;background:#007aff;border:3px solid #fff;box-shadow:0 0 0 2px #000,0 2px 8px rgba(0,0,0,.45)}
+.areapin{width:30px;height:40px;pointer-events:none;filter:drop-shadow(0 2px 2px rgba(0,0,0,.4))}
 .me .pulse{position:absolute;inset:-16px;border-radius:50%;background:rgba(0,122,255,.35);animation:mepulse 2s ease-out infinite}
 @keyframes mepulse{0%{transform:scale(.35);opacity:.9}100%{transform:scale(1);opacity:0}}
 @media (prefers-reduced-motion:reduce){.me .pulse{display:none}#sheet,#sheet.slow,#sheet.rise,#ptr,.dd-btn svg{transition:none!important}}
@@ -126,7 +127,8 @@ const SOURCES = [
 ];
 const DEFAULT = [43.6532, -79.3832];
 const FILTERS = [["all", "All"], ["washroom", "Washrooms"], ["water", "Drinking water"], ["bottle", "Bottle refill"]];
-const SNAPS = [0.32, 0.5, 0.9];
+const SNAPS = [0.1, 0.32, 0.5, 0.9];            // [0] is worked out from the real size of the search bar (see updatePeek)
+const PEEK = 0, LOW = 1, MID = 2, FULL = 3;
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)");       // the iPhone "Reduce Motion" setting: no sliding, flying or fading
 const ms = n => REDUCED.matches ? 0 : n;
 
@@ -146,9 +148,15 @@ const S = {byDist: [], shown: [], openOnly: false, feedRows: [], unmatched: [], 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const norm = s => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+// for searching: ignores accents, apostrophes, periods and extra spaces ("Queen’s Park" = "queens park", "René" = "rene", "St. Clair" = "st clair")
+const fold = s => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/['’‘`´ʼ.]/g, "").replace(/[-–—]/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
 
 /* ---------- Map (MapLibre GL: drawn on the GPU, so zooming stays smooth with thousands of dots) ---------- */
-const PALETTE = {light: {wc: "#4f46e5", water: "#0284c7"}, dark: {wc: "#818cf8", water: "#38bdf8"}};
+// dot colours for the map; the dark ones are toned down (and ringed in dark grey, not white) so they don't glare against the dark map
+const PALETTE = {
+  light: {wc: "#4f46e5", water: "#0284c7", alert: "#f59e0b", closed: "#9ca3af", stroke: "#ffffff", open: 1, shut: 0.7},
+  dark:  {wc: "#6a70d8", water: "#2f9bd0", alert: "#d1891a", closed: "#6b7280", stroke: "#26262a", open: 0.9, shut: 0.6}
+};
 const palette = () => darkQuery.matches ? PALETTE.dark : PALETTE.light;
 const EMPTY = {type: "FeatureCollection", features: []};
 let map = null, mapReady = false, me = null;
@@ -180,10 +188,10 @@ const dotPaint = () => {
   const c = palette();
   return {
     "circle-radius": 9,
-    "circle-color": ["case", ["==", ["get", "closed"], 1], "#9ca3af", ["==", ["get", "alert"], 1], "#f59e0b", ["==", ["get", "kind"], "water"], c.water, c.wc],
-    "circle-opacity": ["case", ["==", ["get", "closed"], 1], 0.7, 1],
-    "circle-stroke-width": 2, "circle-stroke-color": "#ffffff",
-    "circle-stroke-opacity": ["case", ["==", ["get", "closed"], 1], 0.7, 1]
+    "circle-color": ["case", ["==", ["get", "closed"], 1], c.closed, ["==", ["get", "alert"], 1], c.alert, ["==", ["get", "kind"], "water"], c.water, c.wc],
+    "circle-opacity": ["case", ["==", ["get", "closed"], 1], c.shut, c.open],
+    "circle-stroke-width": 2, "circle-stroke-color": c.stroke,
+    "circle-stroke-opacity": ["case", ["==", ["get", "closed"], 1], c.shut, c.open]
   };
 };
 function onStyle() {
@@ -901,7 +909,7 @@ function fillDebug() {
 let _listSig = "", _rowList = [];
 for (const ev of ["pointerdown", "mousedown"]) $("listView").addEventListener(ev, e => { if (e.target.closest(".row") && document.activeElement === $("search")) e.preventDefault(); });
 $("listView").addEventListener("click", e => {
-  if (pillAction(e)) return;                                      // a pill tap sets a filter instead of opening the place
+  if (pillAction(e)) { $("body").scrollTop = 0; return; }         // a pill tap sets a filter instead of opening the place, and the list starts again from the top
   const row = e.target.closest(".row");
   if (row && _rowList[+row.dataset.i]) select(_rowList[+row.dataset.i][0], true);
 });
@@ -939,11 +947,11 @@ function render() {
   const sig = [S.filter, S.openOnly, S.q, S.distVer, S.items.length, STATE_VER, sourceNote].join("|");
   if (sig === _listSig && lv.firstChild) return;
   _listSig = sig;
-  const q = S.q.toLowerCase();
+  const q = fold(S.q);
   const list = [];
   for (const f of S.byDist) {
     if (!inCategory(f) || (S.openOnly && openState(f) !== true)) continue;
-    if (q && !(f._s || (f._s = `${f.name} ${f.address || ""} ${f.details || ""} ${f.kind === "water" ? "drinking water" : "washroom"}${f.access ? " accessible" : ""}${f.bottle ? " bottle refill" : ""}${f.fountain ? " drinking fountain" : ""}`.toLowerCase())).includes(q)) continue;
+    if (q && !(f._s || (f._s = fold(`${f.name} ${f.address || ""} ${f.details || ""} ${f.kind === "water" ? "drinking water" : "washroom"}${f.access ? " accessible" : ""}${f.bottle ? " bottle refill" : ""}${f.fountain ? " drinking fountain" : ""}`))).includes(q)) continue;
     list.push([f, f.d]);
     if (list.length >= 100) break;
   }
@@ -970,7 +978,7 @@ function flyAbove(lat, lon, z, sheetPx, seconds) {
 }
 function closeDetail() {
   S.sel = null; render();
-  setSnap(S.snapBefore == null ? 0 : S.snapBefore);
+  setSnap(S.snapBefore == null ? LOW : S.snapBefore);
   S.snapBefore = null;
   $("body").scrollTop = S.listScroll || 0;                // back to where you were in the list
 }
@@ -978,7 +986,7 @@ function closeDetail() {
 function zoomOutToShow(f) {
   if (!map || !isFinite(f.lat) || !isFinite(f.lon)) return;
   const W = map.getContainer().clientWidth, H = innerHeight, m = 36;
-  const topY = Math.max($("chips").getBoundingClientRect().bottom, 0), sheetPx = H * SNAPS[1], sheetTop = H - sheetPx;
+  const topY = Math.max($("chips").getBoundingClientRect().bottom, 0), sheetPx = H * SNAPS[MID], sheetTop = H - sheetPx;
   const vy = (topY + sheetTop) / 2, halfW = W / 2 - m, halfH = (sheetTop - topY) / 2 - m;
   if (halfW <= 0 || halfH <= 0) return;
   const p = map.project([f.lon, f.lat]), dx = Math.abs(p.x - W / 2), dy = Math.abs(p.y - vy);
@@ -992,7 +1000,7 @@ function select(f, fromList) {
   if (document.activeElement === $("search")) { keepSheetUp = true; $("search").blur(); }
   if (!S.sel) { S.snapBefore = S.snap; S.listScroll = $("body").scrollTop; }      // the height and scroll position to come back to
   S.sel = f; render();
-  sheet.classList.add("rise"); setSnap(1);                 // quick rise
+  sheet.classList.add("rise"); setSnap(MID);                 // quick rise
   setTimeout(() => sheet.classList.remove("rise"), 400);
   highlight(f);
   if (fromList) zoomOutToShow(f);
@@ -1040,16 +1048,16 @@ const keepKeyboard = e => e.preventDefault();            // tapping × must not 
 $("clear").addEventListener("pointerdown", keepKeyboard);
 $("clear").addEventListener("mousedown", keepKeyboard);
 $("clear").addEventListener("click", () => { $("search").value = ""; S.q = ""; $("clear").hidden = true; render(); });
-let preSnap = 0;
+let preSnap = LOW;
 /* Open the sheet to full height BEFORE the keyboard appears, so the search box is already near the top
    and Safari has no reason to scroll the whole page up to reach it. */
 $("search").addEventListener("mousedown", e => { if (document.activeElement !== $("search")) e.preventDefault(); });   // stop Safari focusing too early
 $("search").addEventListener("click", () => {
   const box = $("search"), proxy = $("proxy");
   if (document.activeElement === box) return;
-  preSnap = S.snap === 2 ? 1 : S.snap;
+  preSnap = S.snap === FULL ? MID : S.snap;
   proxy.focus({preventScroll: true});     // opens the keyboard at once from an invisible box at the very top: nothing to scroll to
-  setSnap(2);                             // so the sheet can now animate smoothly
+  setSnap(FULL);                          // so the sheet can now animate smoothly
   setTimeout(() => { if (document.activeElement === proxy) box.focus({preventScroll: true}); }, 320);   // hand over to the real box (keyboard stays up)
 });
 let _lowerTimer = 0;
@@ -1062,7 +1070,7 @@ function lowerSheet() {                 // keyboard closed: bring the sheet back
   setTimeout(() => sheet.classList.remove("slow"), 420);
 }
 $("proxy").addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== $("search")) lowerSheetSoon(); }, 0));
-$("search").onfocus = () => { if (S.snap !== 2) { preSnap = S.snap; setSnap(2); } };
+$("search").onfocus = () => { if (S.snap !== FULL) { preSnap = S.snap; setSnap(FULL); } };
 let keepSheetUp = false;
 $("search").onblur = () => { if (keepSheetUp) { keepSheetUp = false; return; } lowerSheetSoon(); };
 // Pressing Search closes the keyboard; with something typed the sheet stays up so the results stay in view
@@ -1075,15 +1083,24 @@ if (navigator.permissions && navigator.permissions.query) {
     sync(); st.onchange = sync;
   }).catch(() => {});
 }
+let pinMarker = null;
+function setPin(lat, lon) {                // "Search this area" puts a pin here (the blue dot is for your real location)
+  if (!map) return;
+  if (pinMarker) { pinMarker.setLngLat([lon, lat]); return; }
+  const el = document.createElement("div"); el.className = "areapin";
+  el.innerHTML = '<svg width="30" height="40" viewBox="-1 -1 32 42" aria-hidden="true"><path d="M15 0C6.7 0 0 6.7 0 15c0 11.2 15 25 15 25s15-13.8 15-25C30 6.7 23.3 0 15 0z" fill="#007aff" stroke="#fff" stroke-width="2"/><circle cx="15" cy="15" r="5.5" fill="#fff"/></svg>';
+  pinMarker = new maplibregl.Marker({element: el, anchor: "bottom"}).setLngLat([lon, lat]).addTo(map);
+}
 function setMe(lat, lon) {                 // the blue location dot
   if (!map) return;
+  if (pinMarker) { pinMarker.remove(); pinMarker = null; }      // real location found: the pin gives way to the dot
   if (me) me.setLngLat([lon, lat]);
   else { const el = document.createElement("div"); el.className = "me"; el.innerHTML = '<span class="pulse"></span><span class="dot"></span>'; me = new maplibregl.Marker({element: el}).setLngLat([lon, lat]).addTo(map); }
 }
 // "Search this area" (only while location isn't shared): drop the dot in the middle of the map you can see, between the top bar and the sheet
 // after pressing it, the button stays away until the map has been moved and then left still for one second
 let areaHold = false, areaMoved = false, areaTimer = 0;
-function syncAreaBtn() { $("area").hidden = areaHold || $("loc").classList.contains("on") || S.snap === 2 || !!S.sel; }
+function syncAreaBtn() { $("area").hidden = areaHold || $("loc").classList.contains("on") || S.snap === FULL || !!S.sel; }
 function watchMapForArea() {
   map.on("movestart", () => { clearTimeout(areaTimer); if (areaHold) areaMoved = true; });
   map.on("moveend", () => {
@@ -1098,7 +1115,7 @@ $("area").onclick = () => {
   const topY = Math.max($("chips").getBoundingClientRect().bottom, 0), sheetY = sheet.getBoundingClientRect().top;
   const c = map.unproject([r.width / 2, (topY + sheetY) / 2 - r.top]);
   setPosition(c.lat, c.lng);
-  setMe(c.lat, c.lng);
+  setPin(c.lat, c.lng);
   renderSoon();
   $("body").scrollTop = 0;                  // nearest places first
   areaHold = true; areaMoved = false; clearTimeout(areaTimer); syncAreaBtn();
@@ -1168,8 +1185,20 @@ function lockMap(on) {
 }
 sheet.addEventListener("touchstart", () => lockMap(true), {passive: true});
 for (const ev of ["touchend", "touchcancel"]) sheet.addEventListener(ev, () => lockMap(false), {passive: true});
-function setSnap(i) { S.snap = i; sheet.style.setProperty("--h", SNAPS[i] * 100 + "vh"); syncAreaBtn(); }
-setSnap(0);
+// the lowest height shows only the search bar (and the handle): measured from the real elements, plus the home-indicator area
+const probe = document.createElement("div");
+probe.style.cssText = "position:fixed;left:0;bottom:0;width:1px;height:env(safe-area-inset-bottom,0px);visibility:hidden;pointer-events:none";
+document.body.appendChild(probe);
+let peekBarPx = 0;
+function peekPx() { return peekBarPx + probe.offsetHeight; }
+function updatePeek() {
+  if ($("srow").offsetHeight) peekBarPx = $("handle").offsetHeight + $("srow").offsetHeight + 8 + 8;     // handle + search row + its margin + a little air
+  SNAPS[PEEK] = peekPx() / innerHeight;
+  if (S.snap === PEEK) setSnap(PEEK);
+}
+function setSnap(i) { S.snap = i; sheet.style.setProperty("--h", i === PEEK ? peekPx() + "px" : SNAPS[i] * 100 + "vh"); syncAreaBtn(); }
+updatePeek(); setSnap(LOW);
+addEventListener("resize", updatePeek);
 let startY = 0, startH = 0, moved = false;
 $("handle").addEventListener("pointerdown", e => {
   startY = e.clientY; startH = sheet.offsetHeight; moved = false;
@@ -1178,15 +1207,16 @@ $("handle").addEventListener("pointerdown", e => {
 $("handle").addEventListener("pointermove", e => {
   if (!sheet.classList.contains("drag")) return;
   const dy = startY - e.clientY; if (Math.abs(dy) > 4) moved = true;
-  const h = Math.min(innerHeight * .92, Math.max(innerHeight * .2, startH + dy));
+  const h = Math.min(innerHeight * .92, Math.max(S.sel ? innerHeight * .2 : peekPx(), startH + dy));
   sheet.style.setProperty("--h", h + "px");
 });
 $("handle").addEventListener("pointerup", () => {
   sheet.classList.remove("drag");
   const frac = sheet.offsetHeight / innerHeight;
-  const to = !moved ? (S.snap + 1) % SNAPS.length : SNAPS.reduce((b, v, i) => Math.abs(v - frac) < Math.abs(SNAPS[b] - frac) ? i : b, 0);
+  const allowed = SNAPS.map((v, i) => i).filter(i => !S.sel || i !== PEEK);                 // no search bar on a place's page, so no search-bar-only height there
+  const to = !moved ? allowed[(allowed.indexOf(S.snap) + 1) % allowed.length] : allowed.reduce((b, i) => Math.abs(SNAPS[i] - frac) < Math.abs(SNAPS[b] - frac) ? i : b, allowed[0]);
   const typing = [$("search"), $("proxy")].includes(document.activeElement);
-  if (typing && to < 2) {                 // the sheet was moved down while the search box was open: close the keyboard, keep the sheet at this height
+  if (typing && to < FULL) {                 // the sheet was moved down while the search box was open: close the keyboard, keep the sheet at this height
     holdSnap = true; clearTimeout(_lowerTimer);
     document.activeElement.blur();
     setTimeout(() => { holdSnap = false; }, 600);
