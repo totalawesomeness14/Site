@@ -2,7 +2,8 @@ name: Update status data
 on:
   workflow_dispatch:
   schedule:
-    - cron: "17 */6 * * *"
+    - cron: "7,37 10-23,0-2 * * *"   # every 30 minutes in the daytime (about 6 a.m. to 10 p.m. Toronto time; the hours are in UTC)
+    - cron: "17 3,6,9 * * *"         # and a few times overnight
 permissions:
   contents: write
 concurrency:
