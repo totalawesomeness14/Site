@@ -89,6 +89,7 @@ html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font:16p
 .pill[data-act]{cursor:pointer}
 .hdr{display:flex;gap:14px;align-items:flex-start;margin:2px 0 10px}
 .hrs{flex:none;max-width:50%;margin-left:auto;text-align:right;font-size:14px}.hrs .hl{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.note{white-space:pre-line}.note a{color:var(--accent);text-decoration:underline;word-break:break-word}
 .changed{margin-top:14px;padding-top:10px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
 .loc{flex:1;min-width:0}.loc .addr{font-size:15px}.loc .where{font-size:14px;color:var(--muted);margin-top:2px}
 .until{font-size:13px;color:var(--muted)}
@@ -96,10 +97,10 @@ html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font:16p
 .green{background:#16a34a26;color:#15803d}.red{background:#dc262626;color:#dc2626}.orange{background:#f59e0b26;color:#d97706}
 .blue{background:#0284c726;color:#0284c7}
 .purple{background:#7c3aed26;color:#7c3aed}
-.teal{background:#0d948826;color:#0f766e}
+.pink{background:#db277726;color:#be185d}
 .dogp{background:#b4530926;color:#b45309}
 .grey{background:#6b728026;color:#4b5563}
-@media (prefers-color-scheme:dark){.green{color:#16a34a}.blue{background:#38bdf826;color:#38bdf8}.purple{background:#a78bfa26;color:#a78bfa}.teal{background:#2dd4bf26;color:#2dd4bf}.dogp{background:#fbbf2426;color:#fbbf24}.grey{background:#9ca3af26;color:#9ca3af}}
+@media (prefers-color-scheme:dark){.green{color:#16a34a}.blue{background:#38bdf826;color:#38bdf8}.purple{background:#a78bfa26;color:#a78bfa}.pink{background:#f472b626;color:#f472b6}.dogp{background:#fbbf2426;color:#fbbf24}.grey{background:#9ca3af26;color:#9ca3af}}
 .detail{padding:4px 16px 16px}
 .back{min-height:44px;padding:0;border:0;background:none;color:var(--accent);font-size:16px;font-weight:600;font-family:inherit}
 .detail h2{margin:4px 0 6px;font-size:22px}
@@ -161,6 +162,28 @@ function tfetch(url, opts) {
 const S = {byDist: [], shown: [], openOnly: false, feedRows: [], unmatched: [], items: [], filter: "all", q: "", pos: null, sel: null, snap: 0};
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+// The City sometimes puts a link inside its comment text ("see <a href=...>the notice</a>"). Show that as a real link and everything else as plain text:
+// only http(s) links are kept, every other tag is dropped, and nothing from the data is ever treated as page markup.
+function richNote(raw) {
+  let t = String(raw == null ? "" : raw);
+  if (/&lt;|&gt;|&amp;|&#\d/i.test(t)) { const ta = document.createElement("textarea"); ta.innerHTML = t; t = ta.value; }      // the markup may arrive escaped
+  t = t.replace(/<(script|style)[\s\S]*?<\/\1\s*>/gi, "").replace(/<br\s*\/?>/gi, "\n");
+  const plain = x => esc(x.replace(/<[^>]*>/g, ""));
+  const link = (href, label) => /^https?:\/\//i.test(href || "") ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(label || href)}</a>` : esc(label || "");
+  const re = /<a\s[^>]*?href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>([\s\S]*?)<\/a\s*>|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s<>"']+)/gi;
+  let out = "", last = 0, m;
+  while ((m = re.exec(t))) {
+    out += plain(t.slice(last, m.index));
+    if (m[7]) {                                                     // a bare web address: leave trailing punctuation outside the link
+      let url = m[7]; const tail = url.match(/[.,;:!?)\]]+$/);
+      if (tail) { url = url.slice(0, -tail[0].length); re.lastIndex -= tail[0].length; }
+      out += link(url, url);
+    } else if (m[6]) out += link(m[6], m[5]);                       // [text](address)
+    else out += link(m[1] != null ? m[1] : m[2] != null ? m[2] : m[3], m[4].replace(/<[^>]*>/g, "").trim());
+    last = re.lastIndex;
+  }
+  return out + plain(t.slice(last));
+}
 const norm = s => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 // "725 Logan Ave, Toronto, ON M4K 3C4" -> "725 Logan Ave": keep the street number and name, drop the postal code, province and city
 function streetOnly(a) {
@@ -291,16 +314,20 @@ function toItem(f, kind, i) {
   }
   const textOf = re => Object.entries(props).filter(([k]) => re.test(k)).map(([, v]) => v).join(" ");
   const isBottle = /bottle|refill|fill(er|ing)/i.test(textOf(/type|categ|alternative|name|detail|descr/i));
-  // low dog bowls in off-leash areas are listed as drinking water by the City; a bottle filling station is for people, so it never counts
-  // ...and a place that has BOTH a drinking fountain and a dog fountain/bowl stays under drinking water (the plain TYPE column is ignored for the "drinking fountain" half: it says that for every row)
-  const named = textOf(/categ|alternative|name|detail|descr/i);
-  const hasBoth = /\b(dog|pet)\s*(fountain|bowl|water\w*|dish)/i.test(named) && /drinking\s*(fountain|water)|water\s*fountain|bubbler/i.test(named);
-  const isDog = kind === "water" && !isBottle && !hasBoth && /\bdogs?\b|off[- ]?leash|\bola\b|pet\s*bowl/i.test(textOf(/type|categ|alternative|name|detail|descr/i));
+  // Dog bowls: only when the City's own facility type says dog (a Dog Fountain), or the NAME clearly says dog/pet fountain or bowl.
+  // The location notes are not checked: human fountains often just say they are near an off-leash area.
+  // A place that has a drinking fountain AND a dog fountain/bowl stays under drinking water, and a bottle filling station is never a dog bowl.
+  const typeParts = Object.entries(props).filter(([k]) => norm(k) === "type").flatMap(([, v]) => String(v).split(/\s*(?:,|;|&|\/|\band\b)\s*/i)).map(t => t.trim()).filter(Boolean);
+  const nameText = textOf(/name/i);
+  const HUMAN = /drinking\s*(fountain|water)|water\s*fountain|bubbler/i;
+  const dogSaid = typeParts.some(t => /\b(dog|pet)\b/i.test(t)) || /\b(dog|pet)\s*(fountain|bowl|water\w*|dish)\b/i.test(nameText);
+  const humanSaid = HUMAN.test(nameText) || (typeParts.length > 1 && typeParts.some(t => HUMAN.test(t)));      // a plain "Drinking Fountain" type says nothing: it is on nearly every row
+  const isDog = kind === "water" && !isBottle && dogSaid && !humanSaid;
   return {
     id: kind + i, kind, lat, lon, address, dog: isDog,
     // every different type becomes a pill, except the ones that already have one (bottle filling station, drinking fountain) or just repeat the Washroom heading
     types: [...new Set(Object.entries(props).filter(([k]) => norm(k) === "type").flatMap(([, v]) => String(v).split(/\s*(?:,|;|&|\/|\band\b)\s*/i))
-      .map(t => t.trim()).filter(t => t && !/^none$/i.test(t) && !/bottle|refill|fill(er|ing)|drinking fountain|water fountain|bubbler|^washroom building$/i.test(t)))],
+      .map(t => t.trim()).filter(t => t && !/^none$/i.test(t) && !/bottle|refill|fill(er|ing)|drinking fountain|water fountain|bubbler|^washroom building$/i.test(t) && !(isDog && /\b(dog|pet)\b/i.test(t))))],
     fountain: Object.entries(props).some(([k, v]) => norm(k) === "type" && /drinking fountain/i.test(String(v))),
     bottle: isBottle,
     props,
@@ -393,6 +420,9 @@ async function refreshLayer(prevHash) {
 
 const isAlert = f => !!(f.live && f.live.status === 2 && !liveClosed(f.live));   // a partial service alert, not a full closure
 const PARTIAL = /\b(east|west|north|south|men|women|male|female|girls|boys|accessible|universal|stall|stalls|sink|sinks|one|single|partial|some|except|only|upper|lower|left|right|side)\b/i;
+// the City says it is closed AND that this is the season: in the reason, or written in the comment ("Closed for the season", "closed until spring")
+// (the official City pages keep showing normal hours for these, so the page hides the hours instead)
+const liveSeasonal = L => liveClosed(L) && (/season/i.test(L.reason || "") || /closed\s+(for|until|during)\s+(the\s+)?(season|winter|off[- ]?season|spring)|seasonal(ly)?\s+clos|off[- ]?season/i.test(L.comments || ""));
 function liveClosed(L) {           // true when the City's alert means the whole place is closed
   if (L.status === 0) return true;
   if (L.status !== 2) return false;
@@ -703,8 +733,8 @@ function scheduleNow(f) {
 function openStateRaw(f) {
   if (f.live) {
     if (liveClosed(f.live)) return false;
-    const h = scheduleNow(f);                      // the City says open, but today's posted hours have already ended (or haven't started)
-    return h && h.any && !h.open ? false : true;
+    const h = scheduleNow(f);                      // the City says open, but the schedule says closed (hours ended or not started, a day it is closed, out of season, or marked "Closed"): the schedule wins
+    return h && !h.open && (h.any || h.outOfSeason || h.wrongDay || h.closedWord) ? false : true;
   }
   if (f.status && /closed|out of service|not available/i.test(f.status)) return false;
   const h = scheduleNow(f);
@@ -784,18 +814,13 @@ function hoursSummary(f) {
   const label = ws => ws.map(w => w.all ? "Open 24 hours" : fmtClock(w.start) + " to " + fmtClock(w.end)).join(" & ");
   if (/closed/i.test(raw) && !raw.split(/[;\n|]|\s\/\s/).some(hasTimes)) return null;     // a plain note like "Closed until May": show it as written
   const cityClosed = f.live && liveClosed(f.live);
-  const seasonClosed = cityClosed ? /season/i.test(f.live.reason) : offSeason(f);
-  if (today.length && !seasonClosed) {
-    if (cityClosed) return ["Normally today: " + label(today)];
-    return ["Today: " + label(today)];                    // just the day's hours, whether or not it is open right now
+  if (today.length) {                                  // the hours are always shown, even for a place closed for the season (the City's own pages do the same)
+    if (cityClosed && !liveSeasonal(f.live)) return ["Normally today: " + label(today)];
+    return ["Today: " + label(today)];                 // just the day's hours, whether or not it is open right now
   }
+  if (cityClosed ? liveSeasonal(f.live) : offSeason(f)) return null;     // out of season by the posted hours: show them as written ("May to October; 9am - 9pm")
   const n = nextOpening(raw);
-  if (seasonClosed) {
-    // when the CITY says closed for the season, year-round posted hours say nothing about the reopening date; only a seasonal range does
-    const when = cityClosed && n && !/^in /.test(n) ? null : n;
-    return ["Closed for the season"].concat(when ? ["Opens " + when] : []);
-  }
-  if (!n && !/closed/i.test(raw)) return null;              // not something we understand
+  if (!n && !/closed/i.test(raw)) return null;         // not something we understand
   return ["Closed today"];
 }
 // every day of the week as short lines ("Mon–Fri: 9 a.m. to 5 p.m."), or null when the days are all the same or can't be worked out
@@ -812,10 +837,8 @@ function weekLines(f) {
     return g.days.includes(now.day) ? "<b>" + esc(line) + "</b>" : esc(line);
   });
 }
-// shown as "Closed for the season": the City's alert says so, or the posted hours are all out of season
-const closedForSeason = f => openState(f) === false && (f.live && liveClosed(f.live) ? /season/i.test(f.live.reason || "") : offSeason(f));
 function hoursBlock(f) {
-  if (!f.hours || closedForSeason(f)) return "";                  // a place closed for the season has no hours worth showing
+  if (!f.hours) return "";
   const lines = hoursSummary(f);
   // "View centre hours" only points to the City's page for the place, so make it a link when the place has one
   const pointer = !lines && /^(view|see|check)\b.*\bhours\b/i.test(f.hours.trim()) && f.url && /^https?:/i.test(f.url);
@@ -828,7 +851,7 @@ function hoursBlock(f) {
 
 const openPill = f => {
   const L = f.live;
-  if (L && liveClosed(L)) return '<span class="pill red">' + (/season/i.test(L.reason) ? 'Closed for the season' : 'Closed') + '</span>';
+  if (L && liveClosed(L)) return '<span class="pill red">' + (liveSeasonal(L) ? 'Closed for the season' : 'Closed') + '</span>';
   const s = openState(f);                           // follows the posted hours, even when the City's feed says open
   const shut = '<span class="pill red">' + (offSeason(f) ? 'Closed for the season' : 'Closed now') + '</span>';
   if (L && L.status === 2) return s === false ? shut : '<span class="pill orange">Service alert</span>';
@@ -935,7 +958,7 @@ function applyFilter() {
 // The City's reason/comments for the detail page, leaving out anything the status tag already says
 function statusNote(f) {
   const L = f.live; if (!L) return "";
-  const tagSaysSeason = liveClosed(L) && /season/i.test(L.reason);          // the tag already reads "Closed for the season"
+  const tagSaysSeason = liveSeasonal(L);          // the tag already reads "Closed for the season"
   const seen = new Set(), parts = [];
   for (const t of [tagSaysSeason ? "" : L.reason, L.comments]) {
     const k = (t || "").trim().toLowerCase();
@@ -987,11 +1010,11 @@ function render() {
       <div class="sub">${icon(f)} ${kindLabel(f)}<span id="dAway">${away(f)}</span></div>
       <h2>${esc(f.name)}</h2>
       ${f.address || f.details || hoursBlock(f) ? `<div class="hdr">${f.address || f.details ? `<div class="loc">${f.address ? `<div class="addr">${esc(f.address)}</div>` : ""}${f.details ? `<div class="where">${esc(f.details)}</div>` : ""}</div>` : ""}${hoursBlock(f)}</div>` : ""}
-      ${openPill(f)} ${pill(f.status)} ${f.bottle ? '<span class="pill blue" data-act="bottle">Bottle refill</span>' : ""} ${f.dog ? '<span class="pill dogp" data-act="dog">Dog bowl</span>' : f.fountain ? '<span class="pill teal" data-act="water">Fountain</span>' : ""} ${f.access ? '<span class="pill purple">Accessible</span>' : ""} ${f.types.map(t => `<span class="pill grey">${esc(t)}</span>`).join(" ")}
+      ${openPill(f)} ${pill(f.status)} ${f.bottle ? '<span class="pill blue" data-act="bottle">Bottle refill</span>' : ""} ${f.dog ? '<span class="pill dogp" data-act="dog">Dog bowl</span>' : f.fountain ? '<span class="pill pink" data-act="water">Fountain</span>' : ""} ${f.access ? '<span class="pill purple">Accessible</span>' : ""} ${f.types.map(t => `<span class="pill grey">${esc(t)}</span>`).join(" ")}
       <div class="btns"><a class="btn" href="${directionsUrl(f)}" target="_blank" rel="noopener noreferrer">Directions</a>
       ${f.url && /^https?:/i.test(f.url) ? `<a class="btn alt" href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">Website</a>` : ""}</div>
       <dl>
-        ${statusNote(f) ? `<dt>City status update</dt><dd>${esc(statusNote(f))}</dd>` : ""}
+        ${statusNote(f) ? `<dt>City status update</dt><dd class="note">${richNote(statusNote(f))}</dd>` : ""}
         ${f.extras.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}
       </dl>
       ${updated(f) ? `<div class="changed">Status last changed · ${esc(updated(f))}</div>` : ""}</div>`;
@@ -1017,7 +1040,7 @@ function render() {
   lv.innerHTML = list.length ? list.map(([f, d], i) => `
     <button class="row" data-i="${i}">
       <div class="ic ${kindClass(f)}${isAlert(f) ? " alert" : ""}">${icon(f)}</div>
-      <div class="tx"><div class="nm">${esc(f.name)}</div><div class="sub">${esc(f.address || kindLabel(f))}</div>${openPill(f)}${(u => u ? ` <span class="until">${esc(u)}</span>` : "")(untilText(f))} ${pill(f.status)}${f.dog ? ' <span class="pill dogp" data-act="dog">Dog bowl</span>' : f.fountain ? ' <span class="pill teal" data-act="water">Fountain</span>' : ""}${f.bottle ? ' <span class="pill blue" data-act="bottle">Bottle refill</span>' : ""}${f.access ? ' <span class="pill purple">Accessible</span>' : ""}${updated(f) ? `<div class="sub" style="font-size:12px">Changed ${esc(updated(f))}</div>` : ""}</div>
+      <div class="tx"><div class="nm">${esc(f.name)}</div><div class="sub">${esc(f.address || kindLabel(f))}</div>${openPill(f)}${(u => u ? ` <span class="until">${esc(u)}</span>` : "")(untilText(f))} ${pill(f.status)}${f.dog ? ' <span class="pill dogp" data-act="dog">Dog bowl</span>' : f.fountain ? ' <span class="pill pink" data-act="water">Fountain</span>' : ""}${f.bottle ? ' <span class="pill blue" data-act="bottle">Bottle refill</span>' : ""}${f.access ? ' <span class="pill purple">Accessible</span>' : ""}${updated(f) ? `<div class="sub" style="font-size:12px">Changed ${esc(updated(f))}</div>` : ""}</div>
       <div class="dist">${S.pos ? fmt(d) : ""}</div></button>`).join("") + `<div class="foot">${esc(sourceNote)} Map: OpenFreeMap © OpenMapTiles, data © OpenStreetMap contributors.
       <details id="dbg"><summary>Debug info</summary><div id="dbgbody"></div></details></div>`
     : `<div class="empty">${S.items.length ? "No matches." : "Loading…"}</div>`;
@@ -1121,7 +1144,7 @@ $("search").addEventListener("click", () => {
   setTimeout(() => { if (document.activeElement === proxy) box.focus({preventScroll: true}); }, 320);   // hand over to the real box (keyboard stays up)
 });
 let _lowerTimer = 0;
-function lowerSheetSoon() { clearTimeout(_lowerTimer); _lowerTimer = setTimeout(lowerSheet, 200); }
+function lowerSheetSoon() { clearTimeout(_lowerTimer); _lowerTimer = setTimeout(lowerSheet, 0); }      // no pause: the sheet starts moving as the keyboard closes
 let holdSnap = false;                   // set while the person drags the sheet down themselves: it stays where they put it
 function lowerSheet() {                 // keyboard closed: bring the sheet back down, more slowly than it went up
   if (holdSnap) return;
