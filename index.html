@@ -36,7 +36,7 @@ html{-webkit-text-size-adjust:100%}
 #top.open{z-index:1002}
 .me{position:relative;width:26px;height:26px}
 .me .dot{position:absolute;inset:0;border-radius:50%;background:#007aff;border:3px solid #fff;box-shadow:0 0 0 2px #000,0 2px 8px rgba(0,0,0,.45)}
-.areapin{width:46px;height:62px;pointer-events:none;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}
+.areapin{width:34px;height:46px;pointer-events:none;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}
 .areapin .pin-bg{fill:#fff}.areapin .pin-dot{fill:#d93a50}
 .areapin .pb0{stop-color:#ef7099}.areapin .pb1{stop-color:#dc3f5b}.areapin .pb2{stop-color:#c42a3a}
 @media (prefers-color-scheme:dark){.areapin .pin-bg{fill:#f2f2f7}.areapin .pin-dot{fill:#c8354b}.areapin .pb0{stop-color:#e0658c}.areapin .pb1{stop-color:#cc3a54}.areapin .pb2{stop-color:#b02635}}
@@ -45,7 +45,10 @@ html{-webkit-text-size-adjust:100%}
 @media (prefers-reduced-motion:reduce){.me .pulse{display:none}#sheet,#sheet.slow,#sheet.rise,.dd-btn svg{transition:none!important}}
 body::before{content:"";position:fixed;top:0;left:0;right:0;height:max(env(safe-area-inset-top),2px);background:var(--bg);z-index:999;pointer-events:none}
 #top,#chips,#chips2,#loc,#sheet,button,a{touch-action:manipulation}
-.chip,#loc{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+/* no text selection or magnifier while double-tap-dragging the map (or pressing anywhere that isn't a text box) */
+body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+input,textarea,#dbgout{-webkit-user-select:text;user-select:text}      /* typing must keep working on iOS */
+.maplibregl-canvas-container,.maplibregl-canvas{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font:16px/1.35 -apple-system,system-ui,Segoe UI,Roboto,sans-serif;color:var(--fg);background:var(--bg)}
 #map{position:fixed;inset:0}
 #top{position:fixed;top:0;left:0;right:0;z-index:1000;padding:calc(env(safe-area-inset-top) + 8px) 0 0}
@@ -61,6 +64,8 @@ html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font:16p
 #sheet{position:fixed;left:0;right:0;bottom:0;z-index:1001;height:var(--h,32dvh);height:var(--h,32vh);background:var(--bg);background:color-mix(in srgb,var(--bg) 75%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-radius:18px 18px 0 0;box-shadow:0 -2px 12px rgba(0,0,0,.25);display:flex;flex-direction:column;transition:height .25s ease}
 #area{position:absolute;left:50%;bottom:calc(100% + 12px);transform:translateX(-50%);min-height:44px;padding:0 18px;border:0;border-radius:22px;background:var(--chip);background:color-mix(in srgb,var(--chip) 85%,transparent);color:var(--accent);font-size:15px;font-weight:600;line-height:1;font-family:inherit;-webkit-appearance:none;appearance:none;white-space:nowrap;box-shadow:0 1px 6px rgba(0,0,0,.35)}
 #area[hidden]{display:none}
+#locToast{display:none;position:absolute;left:12px;bottom:calc(100% + 12px);max-width:calc(100vw - 24px);padding:9px 14px;border-radius:12px;background:var(--chip);background:color-mix(in srgb,var(--chip) 85%,transparent);box-shadow:0 1px 6px rgba(0,0,0,.35);font-size:14px}
+#sheet:has(#area:not([hidden])) #locToast{bottom:calc(100% + 64px)}      /* stays above the Search this area button when that is showing */
 #sheet.drag{transition:none}
 #sheet.slow{transition:height .33s ease}
 #sheet.rise{transition:height .28s ease}
@@ -116,6 +121,7 @@ dl{margin:0}dt{font-size:12px;text-transform:uppercase;letter-spacing:.04em;colo
 <input id="proxy" aria-hidden="true" tabindex="-1" autocomplete="off" style="position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;border:0;padding:0;font-size:16px;pointer-events:none">
 <section id="sheet">
   <button id="area" type="button" hidden>Search this area</button>
+  <div id="locToast" role="status"></div>
   <div id="handle"><i></i></div>
   <div class="srow" id="srow">
   <button id="loc" aria-label="My location"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><path d="M12 2.5v3.5M12 18v3.5M2.5 12H6M18 12h3.5"/></svg></button>
@@ -156,6 +162,17 @@ const S = {byDist: [], shown: [], openOnly: false, feedRows: [], unmatched: [], 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const norm = s => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+// "725 Logan Ave, Toronto, ON M4K 3C4" -> "725 Logan Ave": keep the street number and name, drop the postal code, province and city
+function streetOnly(a) {
+  let t = String(a || "").trim(), cut = false;
+  const strip = (re) => { const n = t.replace(re, ""); if (n !== t) { t = n; cut = true; } };
+  strip(/[\s,]*\b[A-Za-z]\d[A-Za-z][ -]?\d[A-Za-z]\d\b.*$/);                 // postal code (and anything after it)
+  strip(/[\s,]+(?:ON|Ont\.?)\b.*$/);                                          // province ("Ontario" only after a comma: it is also a street name)
+  strip(/\s*,\s*Ontario\b.*$/i);
+  if (cut) strip(/[\s,]*\b(?:Toronto|Etobicoke|Scarborough|North York|East York|York)\s*$/i);   // the city sits right before them
+  else strip(/\s*,\s*(?:Toronto|Etobicoke|Scarborough|North York|East York|York)\s*$/i);
+  return t.replace(/[\s,]+$/, "") || String(a || "").trim();
+}
 // for searching: ignores accents, apostrophes, periods and extra spaces ("Queen’s Park" = "queens park", "René" = "rene", "St. Clair" = "st clair")
 const fold = s => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/['’‘`´ʼ.]/g, "").replace(/[-–—]/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
 
@@ -209,11 +226,13 @@ function onStyle() {
     map.on("click", onMapClick);
     watchMapForArea();
     map.on("mousemove", e => { map.getCanvas().style.cursor = nearestDot(e.point) ? "pointer" : ""; });
+    map.getCanvas().addEventListener("webglcontextrestored", onResume);       // iOS took the map's graphics away and gave them back
   }
   mapReady = true; _pinItems = null;                       // a new style has no dots yet: draw them all
   if (S.items.length) { setPins(); applyFilter(); if (S.sel) highlight(S.sel); }
 }
 function addDotLayers() {
+  if (map.getSource("dots")) return;                       // already there (e.g. a second style.load)
   map.addSource("dots", {type: "geojson", data: EMPTY});
   map.addSource("sel", {type: "geojson", data: EMPTY});
   // higher sort key = drawn on top: open dots over service-alert dots over unknown ones over closed ones
@@ -262,7 +281,7 @@ function toItem(f, kind, i) {
     if (t) props[k] = t;
   }
   const find = keys => { for (const w of keys) for (const k in props) if (norm(k) === w) return props[k]; return null; };
-  const address = find(["address", "streetaddress"]);
+  const address = streetOnly(find(["address", "streetaddress"]));
   const hourKey = Object.keys(props).find(k => norm(k).includes("hour"));
   const used = new Set(["name","assetname","facilityname","locationname","parkname","location","address","streetaddress","locationdetails","description","status","alert","statusmessage","servicealert","category","alternativename","assetid","url","website","link","id","objectid","latitude","longitude","lat","lng","lon","x","y","geometry","source","ward","wardname","wardno","wardnumber","wardid"]);
   const negative = v => ["no","false","0","n","none","n/a"].includes(v.toLowerCase()) || v.toLowerCase().startsWith("not");
@@ -570,6 +589,13 @@ async function load() {
 }
 $("toast").onclick = () => { if ($("toast").textContent.includes("retry")) load(); else toast(""); };   // tap any other message to dismiss it
 let _toastTimer = 0;
+let _locToastTimer = 0;
+function locToast(t, autoHideMs) {          // location messages: shown just above the sheet, near the location button
+  const el = $("locToast");
+  el.textContent = t; el.style.display = t ? "block" : "none";
+  clearTimeout(_locToastTimer);
+  if (t && autoHideMs) _locToastTimer = setTimeout(() => { if (el.textContent === t) { el.textContent = ""; el.style.display = "none"; } }, autoHideMs);
+}
 function toast(t, autoHideMs) {
   const el = $("toast");
   el.textContent = t; el.style.display = t ? "block" : "none";
@@ -806,7 +832,7 @@ const openPill = f => {
   const s = openState(f);                           // follows the posted hours, even when the City's feed says open
   const shut = '<span class="pill red">' + (offSeason(f) ? 'Closed for the season' : 'Closed now') + '</span>';
   if (L && L.status === 2) return s === false ? shut : '<span class="pill orange">Service alert</span>';
-  if (s === true) return '<span class="pill green" data-act="open">Open now</span>';
+  if (s === true) return '<span class="pill green" data-act="open">Open</span>';
   if (s === false) return shut;
   return L && L.status === 1 ? '<span class="pill green" data-act="open">Open</span>' : "";      // no usable hours: only the City's word
 };
@@ -905,12 +931,6 @@ function applyFilter() {
   if (S.openOnly) c.push(["==", ["get", "open"], 1]);
   map.setFilter("dots", c.length ? ["all", ...c] : null);
 }
-// Back on the tab: only touch the pins if some place has actually changed between open and closed
-function refreshIfStale() {
-  if (!mapReady || stateSig() === _pinSig) return;
-  setPins(true);
-  if (!S.sel) render();
-}
 
 // The City's reason/comments for the detail page, leaving out anything the status tag already says
 function statusNote(f) {
@@ -942,6 +962,11 @@ function fillDebug() {
   };
 }
 
+// words for the place's state right now, so searching "open" or "closed" works (not cached: it changes through the day)
+function statusWords(f) {
+  const st = openState(f);
+  return (st === true ? " open now" : st === false ? " closed" + (offSeason(f) ? " closed for the season" : " closed now") : "") + (isAlert(f) ? " service alert" : "");
+}
 let _listSig = "", _rowList = [];
 for (const ev of ["pointerdown", "mousedown"]) $("listView").addEventListener(ev, e => { if (e.target.closest(".row") && document.activeElement === $("search")) e.preventDefault(); });
 $("listView").addEventListener("click", e => {
@@ -962,7 +987,7 @@ function render() {
       <div class="sub">${icon(f)} ${kindLabel(f)}<span id="dAway">${away(f)}</span></div>
       <h2>${esc(f.name)}</h2>
       ${f.address || f.details || hoursBlock(f) ? `<div class="hdr">${f.address || f.details ? `<div class="loc">${f.address ? `<div class="addr">${esc(f.address)}</div>` : ""}${f.details ? `<div class="where">${esc(f.details)}</div>` : ""}</div>` : ""}${hoursBlock(f)}</div>` : ""}
-      ${openPill(f)} ${pill(f.status)} ${f.bottle ? '<span class="pill blue" data-act="bottle">Bottle refill</span>' : ""} ${f.dog ? '<span class="pill dogp" data-act="dog">Dog bowl</span>' : f.fountain ? '<span class="pill teal" data-act="water">Drinking fountain</span>' : ""} ${f.access ? '<span class="pill purple">♿ Accessible</span>' : ""} ${f.types.map(t => `<span class="pill grey">${esc(t)}</span>`).join(" ")}
+      ${openPill(f)} ${pill(f.status)} ${f.bottle ? '<span class="pill blue" data-act="bottle">Bottle refill</span>' : ""} ${f.dog ? '<span class="pill dogp" data-act="dog">Dog bowl</span>' : f.fountain ? '<span class="pill teal" data-act="water">Fountain</span>' : ""} ${f.access ? '<span class="pill purple">Accessible</span>' : ""} ${f.types.map(t => `<span class="pill grey">${esc(t)}</span>`).join(" ")}
       <div class="btns"><a class="btn" href="${directionsUrl(f)}" target="_blank" rel="noopener noreferrer">Directions</a>
       ${f.url && /^https?:/i.test(f.url) ? `<a class="btn alt" href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">Website</a>` : ""}</div>
       <dl>
@@ -985,14 +1010,14 @@ function render() {
   const list = [];
   for (const f of S.byDist) {
     if (!inCategory(f) || (S.openOnly && openState(f) !== true)) continue;
-    if (q && !(f._s || (f._s = fold(`${f.name} ${f.address || ""} ${f.details || ""} ${f.kind === "water" ? "drinking water" : "washroom"}${f.access ? " accessible" : ""}${f.bottle ? " bottle refill" : ""}${f.dog ? " dog bowl" : ""}${f.fountain ? " drinking fountain" : ""}`))).includes(q)) continue;
+    if (q && !((f._s || (f._s = fold(`${f.name} ${f.address || ""} ${f.details || ""} ${f.kind === "water" ? "drinking water" : "washroom"}${f.access ? " accessible" : ""}${f.bottle ? " bottle refill" : ""}${f.dog ? " dog bowl" : ""}${f.fountain ? " drinking fountain" : ""}`))) + statusWords(f)).includes(q)) continue;
     list.push([f, f.d]);
     if (list.length >= 100) break;
   }
   lv.innerHTML = list.length ? list.map(([f, d], i) => `
     <button class="row" data-i="${i}">
       <div class="ic ${kindClass(f)}${isAlert(f) ? " alert" : ""}">${icon(f)}</div>
-      <div class="tx"><div class="nm">${esc(f.name)}</div><div class="sub">${esc(f.address || kindLabel(f))}</div>${openPill(f)}${(u => u ? ` <span class="until">${esc(u)}</span>` : "")(untilText(f))} ${pill(f.status)}${f.dog ? ' <span class="pill dogp" data-act="dog">Dog bowl</span>' : f.fountain ? ' <span class="pill teal" data-act="water">Drinking fountain</span>' : ""}${f.bottle ? ' <span class="pill blue" data-act="bottle">Bottle refill</span>' : ""}${f.access ? " ♿" : ""}${updated(f) ? `<div class="sub" style="font-size:12px">Changed ${esc(updated(f))}</div>` : ""}</div>
+      <div class="tx"><div class="nm">${esc(f.name)}</div><div class="sub">${esc(f.address || kindLabel(f))}</div>${openPill(f)}${(u => u ? ` <span class="until">${esc(u)}</span>` : "")(untilText(f))} ${pill(f.status)}${f.dog ? ' <span class="pill dogp" data-act="dog">Dog bowl</span>' : f.fountain ? ' <span class="pill teal" data-act="water">Fountain</span>' : ""}${f.bottle ? ' <span class="pill blue" data-act="bottle">Bottle refill</span>' : ""}${f.access ? ' <span class="pill purple">Accessible</span>' : ""}${updated(f) ? `<div class="sub" style="font-size:12px">Changed ${esc(updated(f))}</div>` : ""}</div>
       <div class="dist">${S.pos ? fmt(d) : ""}</div></button>`).join("") + `<div class="foot">${esc(sourceNote)} Map: OpenFreeMap © OpenMapTiles, data © OpenStreetMap contributors.
       <details id="dbg"><summary>Debug info</summary><div id="dbgbody"></div></details></div>`
     : `<div class="empty">${S.items.length ? "No matches." : "Loading…"}</div>`;
@@ -1123,8 +1148,8 @@ function setPin(lat, lon) {                // "Search this area" puts a pin here
   if (!map) return;
   if (pinMarker) { pinMarker.setLngLat([lon, lat]); return; }
   const el = document.createElement("div"); el.className = "areapin";
-  el.innerHTML = '<svg width="46" height="62" viewBox="0 0 46 62" aria-hidden="true"><defs><linearGradient id="pinBall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="pb0"/><stop offset=".55" class="pb1"/><stop offset="1" class="pb2"/></linearGradient><filter id="pinBlur" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.1"/></filter></defs><ellipse cx="23" cy="58.6" rx="5" ry="1.5" fill="#000" opacity=".25" filter="url(#pinBlur)"/><circle cx="23" cy="23" r="22" class="pin-bg"/><path d="M17.8 41.5C20 45.6 21.6 49.3 23 52.4C24.4 49.3 26 45.6 28.2 41.5Z" class="pin-bg"/><circle cx="23" cy="23" r="17.6" fill="url(#pinBall)"/><circle cx="23" cy="17.3" r="4.7" fill="#fff"/><path d="M21.2 21.6h3.6l-.55 11.2a1.25 1.25 0 0 1-2.5 0z" fill="#fff"/><circle cx="23" cy="56.6" r="4.1" class="pin-bg"/><circle cx="23" cy="56.6" r="2.7" class="pin-dot"/></svg>';
-  pinMarker = new maplibregl.Marker({element: el, anchor: "bottom", offset: [0, 5]}).setLngLat([lon, lat]).addTo(map);
+  el.innerHTML = '<svg width="34" height="46" viewBox="0 0 46 62" aria-hidden="true"><defs><linearGradient id="pinBall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="pb0"/><stop offset=".55" class="pb1"/><stop offset="1" class="pb2"/></linearGradient><filter id="pinBlur" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.1"/></filter></defs><ellipse cx="23" cy="58.6" rx="5" ry="1.5" fill="#000" opacity=".25" filter="url(#pinBlur)"/><circle cx="23" cy="23" r="22" class="pin-bg"/><path d="M17.8 41.5C20 45.6 21.6 49.3 23 52.4C24.4 49.3 26 45.6 28.2 41.5Z" class="pin-bg"/><circle cx="23" cy="23" r="17.6" fill="url(#pinBall)"/><circle cx="23" cy="17.3" r="4.7" fill="#fff"/><path d="M21.2 21.6h3.6l-.55 11.2a1.25 1.25 0 0 1-2.5 0z" fill="#fff"/><circle cx="23" cy="56.6" r="4.1" class="pin-bg"/><circle cx="23" cy="56.6" r="2.7" class="pin-dot"/></svg>';
+  pinMarker = new maplibregl.Marker({element: el, anchor: "bottom", offset: [0, 4]}).setLngLat([lon, lat]).addTo(map);
 }
 function setMe(lat, lon) {                 // the blue location dot
   if (!map) return;
@@ -1134,11 +1159,12 @@ function setMe(lat, lon) {                 // the blue location dot
 }
 // "Search this area" (only while location isn't shared): drop the dot in the middle of the map you can see, between the top bar and the sheet
 // after pressing it, the button stays away until the map has been moved and then left still for one second
-let areaHold = false, areaMoved = false, areaTimer = 0;
-function syncAreaBtn() { $("area").hidden = areaHold || $("loc").classList.contains("on") || S.snap === FULL || !!S.sel; }
+let areaHold = false, areaMoved = false, areaTimer = 0, areaMoving = false;
+function syncAreaBtn() { $("area").hidden = areaHold || areaMoving || $("loc").classList.contains("on") || S.snap === FULL || !!S.sel; }
 function watchMapForArea() {
-  map.on("movestart", () => { clearTimeout(areaTimer); if (areaHold) areaMoved = true; });
+  map.on("movestart", () => { clearTimeout(areaTimer); areaMoving = true; syncAreaBtn(); if (areaHold) areaMoved = true; });     // hidden while the map is moving
   map.on("moveend", () => {
+    areaMoving = false; syncAreaBtn();
     if (!areaHold || !areaMoved) return;
     clearTimeout(areaTimer);
     areaTimer = setTimeout(() => { areaHold = false; areaMoved = false; syncAreaBtn(); }, 1000);
@@ -1163,7 +1189,7 @@ function setPosition(lat, lon) {
   if (!prev || metresBetween(prev[0], prev[1], lat, lon) > 50) updateDistances();
 }
 function locate(fly) {
-  if (!navigator.geolocation) return toast("Location isn’t available in this browser.", 4000);
+  if (!navigator.geolocation) return locToast("Location isn’t available in this browser.", 4000);
   navigator.geolocation.getCurrentPosition(p => {
     $("loc").classList.add("on");
     setPosition(p.coords.latitude, p.coords.longitude);
@@ -1172,7 +1198,7 @@ function locate(fly) {
     }
     if (fly || (!centered && Date.now() - lastListScroll > 2000)) flyAbove(S.pos[0], S.pos[1], fly ? 13 : (map ? map.getZoom() : 12), sheet.offsetHeight, fly ? .8 : 2.4);   // the location button zooms in; the first automatic fix only moves there
     centered = true; renderSoon();
-  }, err => { if (err && err.code === 1) $("loc").classList.remove("on"); toast(err && err.code === 1 ? "Location permission denied." : "Couldn’t get your location.", 4000); }, {enableHighAccuracy: true, timeout: 10000});
+  }, err => { if (err && err.code === 1) $("loc").classList.remove("on"); locToast(err && err.code === 1 ? "Location permission denied." : "Couldn’t get your location.", 4000); }, {enableHighAccuracy: true, timeout: 10000});
 }
 $("loc").onclick = () => locate(true);
 
@@ -1190,9 +1216,9 @@ const probe = document.createElement("div");
 probe.style.cssText = "position:fixed;left:0;bottom:0;width:1px;height:env(safe-area-inset-bottom,0px);visibility:hidden;pointer-events:none";
 document.body.appendChild(probe);
 let peekBarPx = 0;
-function peekPx() { return peekBarPx + probe.offsetHeight; }
+function peekPx() { return peekBarPx + Math.min(probe.offsetHeight, 18); }      // only part of the home-indicator area: the bar still clears the indicator
 function updatePeek() {
-  if ($("srow").offsetHeight) peekBarPx = $("handle").offsetHeight + $("srow").offsetHeight + 8 + 8;     // handle + search row + its margin + a little air
+  if ($("srow").offsetHeight) peekBarPx = $("handle").offsetHeight + $("srow").offsetHeight + 4;     // handle + search row + a little air
   SNAPS[PEEK] = peekPx() / innerHeight;
   if (S.snap === PEEK) setSnap(PEEK);
 }
@@ -1224,10 +1250,36 @@ $("handle").addEventListener("pointerup", () => {
   setSnap(to);
 });
 
-document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshIfStale(); });
+// Coming back to the Home Screen app: iOS may have suspended the page and dropped the map's graphics, so size the map again and send the dots afresh
+// (no fade-in), put their opacity back, and redraw the list in case places opened or closed while away
+let _resumeTimer = 0;
+function onResume() {
+  clearTimeout(_resumeTimer);                                          // several events can arrive together: act once
+  _resumeTimer = setTimeout(() => {
+    if (map) {
+      try {
+        map.resize();
+        if (mapReady) {
+          if (!map.getSource("dots")) addDotLayers();                  // the style lost its layers
+          const p = dotPaint();
+          for (const k of ["circle-opacity", "circle-stroke-opacity"]) { map.setPaintProperty("dots", k + "-transition", {duration: 0}); map.setPaintProperty("dots", k, p[k]); }
+          if (stateSig() !== _pinSig) STATE_VER++;                     // places opened or closed while away
+          _pinItems = null; setPins(true); applyFilter(); if (S.sel) highlight(S.sel);
+        }
+        map.triggerRepaint();
+      } catch (e) { /* the map will recover on the next move */ }
+    }
+    if (!S.sel) render();
+  }, 150);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) onResume(); });
+addEventListener("pageshow", e => { if (e.persisted) onResume(); });
 darkQuery.addEventListener("change", () => { syncTheme(); applyTheme(); });     // one listener updates both Safari's bar colour and the map
 load();
-setTimeout(() => locate(false), 500);       // ask for the location half a second after the site opens
+// the location is only used straight away when permission was already given; otherwise nothing is asked until the location button is pressed
+if (navigator.permissions && navigator.permissions.query) {
+  navigator.permissions.query({name: "geolocation"}).then(st => { if (st.state === "granted") setTimeout(() => locate(false), 500); }).catch(() => {});
+}
 </script>
 </body>
 </html>
