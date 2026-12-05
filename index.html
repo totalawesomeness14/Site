@@ -36,9 +36,10 @@ html{-webkit-text-size-adjust:100%}
 #top.open{z-index:1002}
 .me{position:relative;width:26px;height:26px}
 .me .dot{position:absolute;inset:0;border-radius:50%;background:#007aff;border:3px solid #fff;box-shadow:0 0 0 2px #000,0 2px 8px rgba(0,0,0,.45)}
-.areapin{width:28px;height:50px;pointer-events:none}
-.areapin .pb0{stop-color:#ff7167}.areapin .pb1{stop-color:#ff3b30}.areapin .pb2{stop-color:#d12c22}
-@media (prefers-color-scheme:dark){.areapin .pb0{stop-color:#ff7a70}.areapin .pb1{stop-color:#ff453a}.areapin .pb2{stop-color:#c0342a}}
+.areapin{width:46px;height:62px;pointer-events:none;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}
+.areapin .pin-bg{fill:#fff}.areapin .pin-dot{fill:#d93a50}
+.areapin .pb0{stop-color:#ef7099}.areapin .pb1{stop-color:#dc3f5b}.areapin .pb2{stop-color:#c42a3a}
+@media (prefers-color-scheme:dark){.areapin .pin-bg{fill:#f2f2f7}.areapin .pin-dot{fill:#c8354b}.areapin .pb0{stop-color:#e0658c}.areapin .pb1{stop-color:#cc3a54}.areapin .pb2{stop-color:#b02635}}
 .me .pulse{position:absolute;inset:-16px;border-radius:50%;background:rgba(0,122,255,.35);animation:mepulse 2s ease-out infinite}
 @keyframes mepulse{0%{transform:scale(.35);opacity:.9}100%{transform:scale(1);opacity:0}}
 @media (prefers-reduced-motion:reduce){.me .pulse{display:none}#sheet,#sheet.slow,#sheet.rise,.dd-btn svg{transition:none!important}}
@@ -802,9 +803,13 @@ function hoursBlock(f) {
 const openPill = f => {
   const L = f.live;
   if (L && liveClosed(L)) return '<span class="pill red">' + (/season/i.test(L.reason) ? 'Closed for the season' : 'Closed') + '</span>';
-  if (L && L.status === 2) return '<span class="pill orange">Service alert</span>';
-  if (L && L.status === 1) return '<span class="pill green" data-act="open">Open</span>';
-  const s = openState(f); return s === true ? '<span class="pill green" data-act="open">Open now</span>' : s === false ? '<span class="pill red">' + (offSeason(f) ? 'Closed for the season' : 'Closed now') + '</span>' : ""; };
+  const s = openState(f);                           // follows the posted hours, even when the City's feed says open
+  const shut = '<span class="pill red">' + (offSeason(f) ? 'Closed for the season' : 'Closed now') + '</span>';
+  if (L && L.status === 2) return s === false ? shut : '<span class="pill orange">Service alert</span>';
+  if (s === true) return '<span class="pill green" data-act="open">Open now</span>';
+  if (s === false) return shut;
+  return L && L.status === 1 ? '<span class="pill green" data-act="open">Open</span>' : "";      // no usable hours: only the City's word
+};
 // true when every season range in the posted hours is out of season today (e.g. "April to October" in November)
 function offSeason(f) {
   const segs = (f.hours || "").toLowerCase().split(/[;\n|]|\s\/\s/).filter(x => x.trim());
@@ -1118,8 +1123,8 @@ function setPin(lat, lon) {                // "Search this area" puts a pin here
   if (!map) return;
   if (pinMarker) { pinMarker.setLngLat([lon, lat]); return; }
   const el = document.createElement("div"); el.className = "areapin";
-  el.innerHTML = '<svg width="28" height="50" viewBox="0 0 28 50" aria-hidden="true"><defs><radialGradient id="pinBall" cx="40%" cy="34%" r="70%"><stop offset="0" class="pb0"/><stop offset=".62" class="pb1"/><stop offset="1" class="pb2"/></radialGradient><linearGradient id="pinNeedle" x1="0" x2="1"><stop offset="0" stop-color="#a9a9ae"/><stop offset=".45" stop-color="#ececf0"/><stop offset="1" stop-color="#8f8f95"/></linearGradient><filter id="pinBlur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.3"/></filter><filter id="pinSoft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation=".9"/></filter></defs><ellipse cx="15" cy="47.2" rx="5" ry="1.6" fill="#000" opacity=".32" filter="url(#pinBlur)"/><path d="M12.4 22 L14 47 L15.6 22 Z" fill="url(#pinNeedle)"/><ellipse cx="14" cy="24.6" rx="5.2" ry="2" fill="#000" opacity=".28" filter="url(#pinSoft)"/><circle cx="14" cy="14" r="11.5" fill="url(#pinBall)"/><circle cx="14" cy="14" r="11.25" fill="none" stroke="#000" stroke-opacity=".1" stroke-width=".5"/><ellipse cx="10.4" cy="8.6" rx="4.2" ry="2.6" fill="#fff" opacity=".4" transform="rotate(-32 10.4 8.6)" filter="url(#pinSoft)"/></svg>';
-  pinMarker = new maplibregl.Marker({element: el, anchor: "bottom", offset: [0, 3]}).setLngLat([lon, lat]).addTo(map);
+  el.innerHTML = '<svg width="46" height="62" viewBox="0 0 46 62" aria-hidden="true"><defs><linearGradient id="pinBall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="pb0"/><stop offset=".55" class="pb1"/><stop offset="1" class="pb2"/></linearGradient><filter id="pinBlur" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.1"/></filter></defs><ellipse cx="23" cy="58.6" rx="5" ry="1.5" fill="#000" opacity=".25" filter="url(#pinBlur)"/><circle cx="23" cy="23" r="22" class="pin-bg"/><path d="M17.8 41.5C20 45.6 21.6 49.3 23 52.4C24.4 49.3 26 45.6 28.2 41.5Z" class="pin-bg"/><circle cx="23" cy="23" r="17.6" fill="url(#pinBall)"/><circle cx="23" cy="17.3" r="4.7" fill="#fff"/><path d="M21.2 21.6h3.6l-.55 11.2a1.25 1.25 0 0 1-2.5 0z" fill="#fff"/><circle cx="23" cy="56.6" r="4.1" class="pin-bg"/><circle cx="23" cy="56.6" r="2.7" class="pin-dot"/></svg>';
+  pinMarker = new maplibregl.Marker({element: el, anchor: "bottom", offset: [0, 5]}).setLngLat([lon, lat]).addTo(map);
 }
 function setMe(lat, lon) {                 // the blue location dot
   if (!map) return;
