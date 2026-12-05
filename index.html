@@ -37,6 +37,7 @@ html{-webkit-text-size-adjust:100%}
 .me{position:relative;width:26px;height:26px}
 .me .dot{position:absolute;inset:0;border-radius:50%;background:#007aff;border:3px solid #fff;box-shadow:0 0 0 2px #000,0 2px 8px rgba(0,0,0,.45)}
 .areapin{width:30px;height:40px;pointer-events:none;filter:drop-shadow(0 2px 2px rgba(0,0,0,.4))}
+@media (prefers-color-scheme:dark){.areapin .pin-body{fill:#0a84ff;stroke:#a3a3ad}.areapin .pin-dot{fill:#e5e5ea}}
 .me .pulse{position:absolute;inset:-16px;border-radius:50%;background:rgba(0,122,255,.35);animation:mepulse 2s ease-out infinite}
 @keyframes mepulse{0%{transform:scale(.35);opacity:.9}100%{transform:scale(1);opacity:0}}
 @media (prefers-reduced-motion:reduce){.me .pulse{display:none}#sheet,#sheet.slow,#sheet.rise,#ptr,.dd-btn svg{transition:none!important}}
@@ -86,7 +87,8 @@ html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font:16p
 .blue{background:#0284c726;color:#0284c7}
 .purple{background:#7c3aed26;color:#7c3aed}
 .teal{background:#0d948826;color:#0f766e}
-@media (prefers-color-scheme:dark){.green{color:#16a34a}.blue{background:#38bdf826;color:#38bdf8}.purple{background:#a78bfa26;color:#a78bfa}.teal{background:#2dd4bf26;color:#2dd4bf}}
+.dogp{background:#b4530926;color:#b45309}
+@media (prefers-color-scheme:dark){.green{color:#16a34a}.blue{background:#38bdf826;color:#38bdf8}.purple{background:#a78bfa26;color:#a78bfa}.teal{background:#2dd4bf26;color:#2dd4bf}.dogp{background:#fbbf2426;color:#fbbf24}}
 .detail{padding:4px 16px 16px}
 .back{min-height:44px;padding:0;border:0;background:none;color:var(--accent);font-size:16px;font-weight:600;font-family:inherit}
 .detail h2{margin:4px 0 6px;font-size:22px}
@@ -126,7 +128,7 @@ const SOURCES = [
   {kind: "water", slugs: ["parks-drinking-fountains"]}
 ];
 const DEFAULT = [43.6532, -79.3832];
-const FILTERS = [["all", "All"], ["washroom", "Washrooms"], ["water", "Drinking water"], ["bottle", "Bottle refill"]];
+const FILTERS = [["all", "All"], ["washroom", "Washrooms"], ["water", "Drinking water"], ["bottle", "Bottle refill"], ["dog", "Dog bowls"]];
 const SNAPS = [0.1, 0.32, 0.5, 0.9];            // [0] is worked out from the real size of the search bar (see updatePeek)
 const PEEK = 0, LOW = 1, MID = 2, FULL = 3;
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)");       // the iPhone "Reduce Motion" setting: no sliding, flying or fading
@@ -155,7 +157,7 @@ const fold = s => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").rep
 // dot colours for the map; the dark ones are toned down (and ringed in dark grey, not white) so they don't glare against the dark map
 const PALETTE = {
   light: {wc: "#4f46e5", water: "#0284c7", alert: "#f59e0b", closed: "#9ca3af", stroke: "#ffffff", open: 1, shut: 0.7},
-  dark:  {wc: "#6a70d8", water: "#2f9bd0", alert: "#d1891a", closed: "#6b7280", stroke: "#26262a", open: 0.9, shut: 0.6}
+  dark:  {wc: "#6a70d8", water: "#2f9bd0", alert: "#d1891a", closed: "#6b7280", stroke: "#a3a3ad", open: 0.9, shut: 0.6}
 };
 const palette = () => darkQuery.matches ? PALETTE.dark : PALETTE.light;
 const EMPTY = {type: "FeatureCollection", features: []};
@@ -262,10 +264,14 @@ function toItem(f, kind, i) {
     const hay = Object.entries(props).filter(([k]) => /type|categ|class/i.test(k)).map(([, v]) => v).join(" ").toLowerCase();
     kind = /drinking|fountain|bottle|water/.test(hay) && !/washroom|restroom|toilet/.test(hay) ? "water" : "washroom";
   }
+  const textOf = re => Object.entries(props).filter(([k]) => re.test(k)).map(([, v]) => v).join(" ");
+  const isBottle = /bottle|refill|fill(er|ing)/i.test(textOf(/type|categ|alternative|name|detail|descr/i));
+  // low dog bowls in off-leash areas are listed as drinking water by the City; a bottle filling station is for people, so it never counts
+  const isDog = kind === "water" && !isBottle && /\bdogs?\b|off[- ]?leash|\bola\b|pet\s*bowl/i.test(textOf(/type|categ|alternative|name|detail|descr/i));
   return {
-    id: kind + i, kind, lat, lon, address,
+    id: kind + i, kind, lat, lon, address, dog: isDog,
     fountain: Object.entries(props).some(([k, v]) => norm(k) === "type" && /drinking fountain/i.test(String(v))),
-    bottle: /bottle|refill|fill(er|ing)/i.test(Object.entries(props).filter(([k]) => /type|categ|alternative|name|detail|descr/i.test(k)).map(([, v]) => v).join(" ")),
+    bottle: isBottle,
     props,
     assetId: find(["assetid"]),
     locId: find(["id"]),
@@ -818,9 +824,12 @@ const away = f => S.pos ? " · " + fmt(f.d) + " away" + walkText(f.d) : "";     
 const fmt = m => m < 1000 ? Math.round(m / 10) * 10 + " m" : (m / 1000).toFixed(1) + " km";
 const pill = s => { if (!s) return ""; const t = s.toLowerCase(); const c = /closed|out of service/.test(t) ? "red" : /open/.test(t) ? "green" : "orange"; return `<span class="pill ${c}"${c === "green" ? ' data-act="open"' : ""}>${esc(s)}</span>`; };
 const icon = f => f.kind === "water" ? "💧" : "🚻";
-const kindLabel = f => f.kind === "water" ? "Drinking water" : "Washroom";
+const kindLabel = f => f.dog ? "Dog bowl" : f.kind === "water" ? "Drinking water" : "Washroom";
 const kindClass = f => f.kind === "water" ? "water" : "wc";
-const inCategory = f => S.filter === "all" || (S.filter === "access" ? f.access : S.filter === "bottle" ? f.bottle : f.kind === S.filter);
+// dog bowls live in their own category: they are left out of All and Drinking water
+const inCategory = f => f.dog ? S.filter === "dog"
+  : S.filter === "dog" ? false
+  : S.filter === "all" || (S.filter === "access" ? f.access : S.filter === "bottle" ? f.bottle : f.kind === S.filter);
 const visible = () => S.items.filter(f => inCategory(f) && (!S.openOnly || openState(f) === true));
 
 /* ---------- Rendering ---------- */
@@ -849,7 +858,7 @@ function setPins(quiet) {
   _pinItems = S.items; _pinFlags = S.items.map(pinFlags);
   const data = {type: "FeatureCollection", features: S.items.map((f, i) => {
     const st = openState(f);
-    return {type: "Feature", id: i, geometry: {type: "Point", coordinates: [f.lon, f.lat]}, properties: {i, kind: f.kind, closed: st === false ? 1 : 0, alert: isAlert(f) ? 1 : 0, open: st === true ? 1 : 0, bottle: f.bottle ? 1 : 0, access: f.access ? 1 : 0}};
+    return {type: "Feature", id: i, geometry: {type: "Point", coordinates: [f.lon, f.lat]}, properties: {i, kind: f.kind, closed: st === false ? 1 : 0, alert: isAlert(f) ? 1 : 0, open: st === true ? 1 : 0, bottle: f.bottle ? 1 : 0, dog: f.dog ? 1 : 0, access: f.access ? 1 : 0}};
   })};
   if (!quiet) {                                            // start invisible…
     for (const k of ["circle-opacity", "circle-stroke-opacity"]) { map.setPaintProperty("dots", k + "-transition", {duration: 0}); map.setPaintProperty("dots", k, 0); }
@@ -863,6 +872,8 @@ function setPins(quiet) {
 function applyFilter() {
   if (!mapReady) return;
   const c = [];
+  if (S.filter === "dog") c.push(["==", ["get", "dog"], 1]);
+  else c.push(["!=", ["get", "dog"], 1]);                  // dog bowls only show in their own category
   if (S.filter === "washroom" || S.filter === "water") c.push(["==", ["get", "kind"], S.filter]);
   else if (S.filter === "bottle") c.push(["==", ["get", "bottle"], 1]);
   else if (S.filter === "access") c.push(["==", ["get", "access"], 1]);
@@ -925,7 +936,7 @@ function render() {
       <button class="back" id="back">‹ Back to list</button>
       <div class="sub">${icon(f)} ${kindLabel(f)}<span id="dAway">${away(f)}</span></div>
       <h2>${esc(f.name)}</h2>
-      ${openPill(f)} ${pill(f.status)} ${f.bottle ? '<span class="pill blue" data-act="bottle">Bottle refill</span>' : ""} ${f.fountain ? '<span class="pill teal" data-act="water">Drinking fountain</span>' : ""} ${f.access ? '<span class="pill purple">♿ Accessible</span>' : ""}
+      ${openPill(f)} ${pill(f.status)} ${f.bottle ? '<span class="pill blue" data-act="bottle">Bottle refill</span>' : ""} ${f.dog ? '<span class="pill dogp" data-act="dog">Dog bowl</span>' : f.fountain ? '<span class="pill teal" data-act="water">Drinking fountain</span>' : ""} ${f.access ? '<span class="pill purple">♿ Accessible</span>' : ""}
       <div class="btns"><a class="btn" href="${directionsUrl(f)}" target="_blank" rel="noopener noreferrer">Directions</a>
       ${f.url && /^https?:/i.test(f.url) ? `<a class="btn alt" href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">Website</a>` : ""}</div>
       <dl>
@@ -951,14 +962,14 @@ function render() {
   const list = [];
   for (const f of S.byDist) {
     if (!inCategory(f) || (S.openOnly && openState(f) !== true)) continue;
-    if (q && !(f._s || (f._s = fold(`${f.name} ${f.address || ""} ${f.details || ""} ${f.kind === "water" ? "drinking water" : "washroom"}${f.access ? " accessible" : ""}${f.bottle ? " bottle refill" : ""}${f.fountain ? " drinking fountain" : ""}`))).includes(q)) continue;
+    if (q && !(f._s || (f._s = fold(`${f.name} ${f.address || ""} ${f.details || ""} ${f.kind === "water" ? "drinking water" : "washroom"}${f.access ? " accessible" : ""}${f.bottle ? " bottle refill" : ""}${f.dog ? " dog bowl" : ""}${f.fountain ? " drinking fountain" : ""}`))).includes(q)) continue;
     list.push([f, f.d]);
     if (list.length >= 100) break;
   }
   lv.innerHTML = list.length ? list.map(([f, d], i) => `
     <button class="row" data-i="${i}">
       <div class="ic ${kindClass(f)}${isAlert(f) ? " alert" : ""}">${icon(f)}</div>
-      <div class="tx"><div class="nm">${esc(f.name)}</div><div class="sub">${esc(f.address || kindLabel(f))}</div>${openPill(f)} ${pill(f.status)}${f.fountain ? ' <span class="pill teal" data-act="water">Drinking fountain</span>' : ""}${f.bottle ? ' <span class="pill blue" data-act="bottle">Bottle refill</span>' : ""}${f.access ? " ♿" : ""}${updated(f) ? `<div class="sub" style="font-size:12px">Updated ${esc(updated(f, true))}</div>` : ""}</div>
+      <div class="tx"><div class="nm">${esc(f.name)}</div><div class="sub">${esc(f.address || kindLabel(f))}</div>${openPill(f)} ${pill(f.status)}${f.dog ? ' <span class="pill dogp" data-act="dog">Dog bowl</span>' : f.fountain ? ' <span class="pill teal" data-act="water">Drinking fountain</span>' : ""}${f.bottle ? ' <span class="pill blue" data-act="bottle">Bottle refill</span>' : ""}${f.access ? " ♿" : ""}${updated(f) ? `<div class="sub" style="font-size:12px">Updated ${esc(updated(f, true))}</div>` : ""}</div>
       <div class="dist">${S.pos ? fmt(d) : ""}</div></button>`).join("") + `<div class="foot">${esc(sourceNote)} Map: OpenFreeMap © OpenMapTiles, data © OpenStreetMap contributors.
       <details id="dbg"><summary>Debug info</summary><div id="dbgbody"></div></details></div>`
     : `<div class="empty">${S.items.length ? "No matches." : "Loading…"}</div>`;
@@ -1037,6 +1048,7 @@ function pillAction(e) {
   if (p.dataset.act === "open" && !S.openOnly) setOpenOnly(true);
   if (p.dataset.act === "bottle" && S.filter !== "bottle") setCategory("bottle");
   if (p.dataset.act === "water" && S.filter !== "water") setCategory("water");
+  if (p.dataset.act === "dog" && S.filter !== "dog") setCategory("dog");
   return true;
 }
 $("detailView").addEventListener("click", pillAction);
@@ -1088,7 +1100,7 @@ function setPin(lat, lon) {                // "Search this area" puts a pin here
   if (!map) return;
   if (pinMarker) { pinMarker.setLngLat([lon, lat]); return; }
   const el = document.createElement("div"); el.className = "areapin";
-  el.innerHTML = '<svg width="30" height="40" viewBox="-1 -1 32 42" aria-hidden="true"><path d="M15 0C6.7 0 0 6.7 0 15c0 11.2 15 25 15 25s15-13.8 15-25C30 6.7 23.3 0 15 0z" fill="#007aff" stroke="#fff" stroke-width="2"/><circle cx="15" cy="15" r="5.5" fill="#fff"/></svg>';
+  el.innerHTML = '<svg width="30" height="40" viewBox="-1 -1 32 42" aria-hidden="true"><path class="pin-body" d="M15 0C6.7 0 0 6.7 0 15c0 11.2 15 25 15 25s15-13.8 15-25C30 6.7 23.3 0 15 0z" fill="#007aff" stroke="#fff" stroke-width="2"/><circle class="pin-dot" cx="15" cy="15" r="5.5" fill="#fff"/></svg>';
   pinMarker = new maplibregl.Marker({element: el, anchor: "bottom"}).setLngLat([lon, lat]).addTo(map);
 }
 function setMe(lat, lon) {                 // the blue location dot
