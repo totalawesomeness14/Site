@@ -19,8 +19,8 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css" media="print" onload="this.media='all'">
 <script async id="mlib" src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <style>
-:root{color-scheme:light dark;--bg:#fff;--fg:#111827;--muted:#6b7280;--line:#e5e7eb;--chip:#fff;--accent:#4f46e5;--wc:#4f46e5;--water:#0284c7}
-@media (prefers-color-scheme:dark){:root{--bg:#1c1c1e;--fg:#f3f4f6;--muted:#9ca3af;--line:#3a3a3c;--chip:#2c2c2e;--accent:#818cf8;--wc:#818cf8;--water:#38bdf8}}
+:root{--c-wc:#4f46e5;--c-water:#0284c7;color-scheme:light dark;--bg:#fff;--fg:#111827;--muted:#6b7280;--line:#e5e7eb;--chip:#fff;--accent:#4f46e5;--wc:#4f46e5;--water:#0284c7}
+@media (prefers-color-scheme:dark){:root{--c-wc:#4d54b5;--c-water:#1f78a6;--bg:#1c1c1e;--fg:#f3f4f6;--muted:#9ca3af;--line:#3a3a3c;--chip:#2c2c2e;--accent:#818cf8;--wc:#818cf8;--water:#38bdf8}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{-webkit-text-size-adjust:100%}
 #chips{overflow:visible !important}
@@ -57,7 +57,8 @@ html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font:16p
 #chips::-webkit-scrollbar,#chips2::-webkit-scrollbar{display:none}
 .chip{flex:none;min-height:44px;padding:0 16px;border:0;border-radius:22px;background:var(--chip);color:var(--fg);font-size:15px;font-weight:600;font-family:inherit;box-shadow:0 1px 4px rgba(0,0,0,.25)}
 .chip{background:rgba(255,255,255,.55);background:color-mix(in srgb,var(--chip) 50%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
-.chip.on{background:rgba(79,70,229,.85);background:color-mix(in srgb,var(--accent) 85%,transparent);color:#fff}
+.chip.on{background:rgba(79,70,229,.85);background:color-mix(in srgb,var(--c-wc) 85%,transparent);color:#fff}      /* the Filter chip takes the colour of the dots it filters */
+.chip.on.water{background:rgba(2,132,199,.85);background:color-mix(in srgb,var(--c-water) 85%,transparent)}
 .chip.toggle.on{background:rgba(22,163,74,.85)}
 #toast{white-space:pre-wrap;word-break:break-word;max-height:30vh;overflow:auto;margin:6px 12px 0;padding:10px 14px;border-radius:12px;background:rgba(255,255,255,.55);background:color-mix(in srgb,var(--chip) 50%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);box-shadow:0 1px 4px rgba(0,0,0,.25);font-size:14px;display:none}
 #loc{display:grid;place-items:center;padding:0;flex:none;width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.55);background:color-mix(in srgb,var(--chip) 50%,transparent);color:var(--muted);font-size:22px;box-shadow:0 1px 4px rgba(0,0,0,.25)}
@@ -115,6 +116,9 @@ html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font:16p
 .wk{margin-top:6px}.wk summary{cursor:pointer;color:var(--accent);padding:4px 0}
 dl{margin:0}dt{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin-top:12px}dd{margin:2px 0 0}
 .empty{padding:24px;text-align:center;color:var(--muted)}.empty b{color:var(--fg);font-size:16px}
+#toTopWrap{position:sticky;top:8px;z-index:5;height:0;display:flex;justify-content:center;pointer-events:none}
+#toTop{pointer-events:auto;width:40px;height:40px;padding:0;border:0;border-radius:20px;background:var(--chip);background:color-mix(in srgb,var(--chip) 85%,transparent);color:var(--accent);box-shadow:0 1px 6px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center}
+#toTop[hidden]{display:none}#toTop svg{width:22px;height:22px}
 .count{padding:6px 14px 2px;font-size:13px;color:var(--muted)}
 .more{display:block;margin:12px auto;min-height:44px;padding:0 20px;border:0;border-radius:22px;background:var(--chip);box-shadow:0 1px 4px rgba(0,0,0,.2);color:var(--accent);font:inherit;font-weight:600}.more span{font-weight:400;color:var(--muted)}
 .foot{padding:8px 14px;font-size:11px;color:var(--muted)}
@@ -138,7 +142,7 @@ dl{margin:0}dt{font-size:12px;text-transform:uppercase;letter-spacing:.04em;colo
   <button id="clear" type="button" aria-label="Clear search" hidden><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9" fill="currentColor"/><path d="M6.7 6.7l6.6 6.6M13.3 6.7l-6.6 6.6" stroke="var(--bg)" stroke-width="1.8" stroke-linecap="round"/></svg></button>
   </div>
   </div>
-  <div id="body"><div id="listView"></div><div id="detailView" hidden></div></div>
+  <div id="body"><div id="toTopWrap"><button id="toTop" type="button" aria-label="Back to the top of the list" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button></div><div id="listView"></div><div id="detailView" hidden></div></div>
 </section>
 
 <script>
@@ -892,9 +896,9 @@ function updated(f) {                    // how long ago the status changed ("34
   const d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
   const when = d.toLocaleDateString("en-CA", {month: "short", day: "numeric"});      // the date only, no time of day
   const mins = Math.round((Date.now() - d.getTime()) / 60000);
-  const days = mins / 1440, months = Math.max(1, Math.round(days / 30.4375)), years = Math.max(1, Math.floor(days / 365.25));
+  const days = mins / 1440, months = Math.max(1, Math.round(days / 30.4375));
   const rel = mins < 0 ? "" : mins < 90 ? mins + " min ago" : mins < 48 * 60 ? Math.round(mins / 60) + " hours ago"
-    : days > 365 ? years + (years === 1 ? " year ago" : " years ago")              // more than 12 months: years
+    : days > 365 ? "over a year ago"                                                // more than 12 months
     : days > 30 ? months + (months === 1 ? " month ago" : " months ago")             // more than 30 days: months
     : Math.round(days) + " days ago";
   return rel || when;
@@ -941,6 +945,7 @@ function syncTypeMenu() {
   if (!$("typMenu")) return;                                   // the chip bar isn't built yet
   $("typMenu").innerHTML = (TYPE_OPTS[S.filter] || []).map((l, i) => `<button class="dd-opt${l === S.typ ? " sel" : ""}" role="option" data-i="${i}">${esc(l)}</button>`).join("");
   $("typBtn").classList.toggle("on", !!S.typ);
+  $("typBtn").classList.toggle("water", S.filter === "water");
 }
 function setType(l) {                                          // tapping the chosen option again turns the filter off
   S.typ = S.typ === l ? "" : l; syncTypeMenu();
@@ -1093,7 +1098,7 @@ function render() {
   lv.innerHTML = list.length ? `<div class="count">${total > list.length ? "Showing " + list.length + " of " + plural(total) : plural(total)}</div>` + list.map(([f, d], i) => `
     <button class="row" data-i="${i}">
       <div class="ic ${kindClass(f)}${isAlert(f) ? " alert" : ""}">${icon(f)}</div>
-      <div class="tx"><div class="nm">${esc(f.name)}</div><div class="sub">${esc(f.address || kindLabel(f))}</div>${openPill(f)}${(u => u ? ` <span class="until">${esc(u)}</span>` : "")(untilText(f))} ${pill(f.status)}${f.dog ? ' <span class="pill dogp">Dog bowl</span>' : f.fountain ? ' <span class="pill pink">Fountain</span>' : ""}${f.bottle ? ' <span class="pill blue">Bottle refill</span>' : ""}${f.access ? ' <span class="pill purple">Accessible</span>' : ""}${updated(f) ? `<div class="sub" style="font-size:12px">Changed ${esc(updated(f))}</div>` : ""}</div>
+      <div class="tx"><div class="nm">${esc(f.name)}</div><div class="sub">${esc(f.address || kindLabel(f))}</div>${openPill(f)}${(u => u ? ` <span class="until">${esc(u)}</span>` : "")(untilText(f))} ${pill(f.status)}${f.bottle ? ' <span class="pill blue">Bottle refill</span>' : ""}${f.dog ? ' <span class="pill dogp">Dog bowl</span>' : f.fountain ? ' <span class="pill pink">Fountain</span>' : ""}${f.access ? ' <span class="pill purple">Accessible</span>' : ""}${updated(f) ? `<div class="sub" style="font-size:12px">Changed ${esc(updated(f))}</div>` : ""}</div>
       <div class="dist">${S.pos ? fmt(d) : ""}</div></button>`).join("") + (total > list.length ? `<button id="more" class="more" type="button">Load more results<span> · ${total - list.length} left</span></button>` : "") + `<div class="foot">${esc(sourceNote)} Map: OpenFreeMap © OpenMapTiles, data © OpenStreetMap contributors.
       <details id="dbg"><summary>Debug info</summary><div id="dbgbody"></div></details></div>`
     : S.items.length ? `<div class="empty"><b>No results found</b>${S.q ? `<br>Nothing matches “${esc(S.q.trim())}”${S.typ || S.openOnly ? " with these filters" : ""}.` : S.typ || S.openOnly ? "<br>Nothing matches these filters." : ""}<br><button id="reset" class="more" type="button">${S.q || S.typ || S.openOnly ? "Clear search and filters" : "Reload"}</button></div>`
@@ -1146,7 +1151,7 @@ function select(f, fromList) {
 /* ---------- Chips, search, locate ---------- */
 const CHEVRON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
 $("chips").innerHTML = `<div class="dd">
-  <button class="chip dd-btn" id="catBtn" aria-haspopup="listbox" aria-expanded="false"><span id="catLabel">${FILTERS[0][1]}</span>${CHEVRON}</button>
+  <button class="chip dd-btn on" id="catBtn" aria-haspopup="listbox" aria-expanded="false"><span id="catLabel">${FILTERS[0][1]}</span>${CHEVRON}</button>
   <div class="dd-menu" id="catMenu" role="listbox" hidden>${FILTERS.map(([k, l]) => `<button class="dd-opt${k === S.filter ? " sel" : ""}" role="option" data-k="${k}">${l}</button>`).join("")}</div>
 </div>
 <div class="dd">
@@ -1164,6 +1169,7 @@ $("typMenu").onclick = e => { const o = e.target.closest(".dd-opt"); const l = o
 syncTypeMenu();
 function setCategory(k) {
   S.filter = k; S.typ = ""; syncTypeMenu();        // the Filter choices belong to the category
+  $("catBtn").classList.add("on"); $("catBtn").classList.toggle("water", k === "water");      // the chip wears the colour of the chosen category
   $("catLabel").textContent = FILTERS.find(([x]) => x === k)[1];
   $("catMenu").querySelectorAll(".dd-opt").forEach(x => x.classList.toggle("sel", x.dataset.k === k));
   setMenu(false); applyFilter(); if (!S.sel) render();      // an open detail page stays; the list underneath is rebuilt when you go back
@@ -1281,6 +1287,14 @@ function locate(fly, panOnly) {
   }, err => { if (err && err.code === 1) $("loc").classList.remove("on"); locToast(err && err.code === 1 ? "Location permission denied." : "Couldn’t get your location.", 4000); }, {enableHighAccuracy: true, timeout: 10000});
 }
 // pressing Search this area or the location button starts the list again from the first 100 places
+// the arrow under the search bar: appears once the list has been scrolled a little, and takes you back to the start
+{
+  let queued = false;
+  const sync = () => { queued = false; $("toTop").hidden = !!S.sel || $("body").scrollTop < 250; };
+  $("body").addEventListener("scroll", () => { if (!queued) { queued = true; requestAnimationFrame(sync); } }, {passive: true});
+  $("toTop").onclick = () => $("body").scrollTo({top: 0, behavior: REDUCED.matches ? "auto" : "smooth"});
+  window.syncToTop = sync;
+}
 function resetPage() { if ((S.limit || PAGE) > PAGE) { S.limit = PAGE; $("body").scrollTop = 0; } }
 let locPressed = false;
 $("loc").onclick = () => { const first = !locPressed; locPressed = true; resetPage(); renderSoon(); locate(true, first); };      // the first press only moves to your location; later presses zoom in
