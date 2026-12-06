@@ -30,7 +30,7 @@ html{-webkit-text-size-adjust:100%}
 .dd-btn[aria-expanded="true"] svg{transform:rotate(180deg)}
 .dd-menu{position:absolute;top:calc(100% + 6px);left:0;width:max-content;min-width:150px;border-radius:14px;overflow:hidden;background:rgba(255,255,255,.7);background:color-mix(in srgb,var(--chip) 65%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);box-shadow:0 4px 16px rgba(0,0,0,.3)}
 .dd-menu[hidden]{display:none}
-#accMenu{max-width:calc(100vw - 24px)}#accMenu .dd-opt{white-space:normal;overflow-wrap:anywhere;padding-top:12px;padding-bottom:12px}
+#typMenu{max-width:calc(100vw - 24px)}#typMenu .dd-opt{white-space:normal;overflow-wrap:anywhere;padding-top:12px;padding-bottom:12px}
 .dd-opt{display:block;width:100%;min-height:48px;padding:0 14px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--fg);font-size:16px;font-family:inherit;text-align:left}
 .dd-opt:last-child{border-bottom:0}
 .dd-opt.sel{background:var(--accent);color:#fff}
@@ -148,7 +148,7 @@ const SOURCES = [
   {kind: "water", slugs: ["parks-drinking-fountains"]}
 ];
 const DEFAULT = [43.6532, -79.3832];
-const FILTERS = [["all", "All"], ["washroom", "Washrooms"], ["water", "Drinking water"], ["bottle", "Bottle refill"], ["dog", "Dog bowls"]];
+const FILTERS = [["washroom", "Washroom"], ["water", "Drinking water"]];
 const SNAPS = [0.1, 0.45, 0.9];            // [0] is worked out from the real size of the search bar (see updatePeek)
 const PEEK = 0, MID = 1, FULL = 2;
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)");       // the iPhone "Reduce Motion" setting: no sliding, flying or fading
@@ -166,7 +166,7 @@ function tfetch(url, opts) {
     .catch(e => { throw (e && e.name === "AbortError") ? new Error("timed out") : e; })
     .finally(() => clearTimeout(t));
 }
-const S = {byDist: [], shown: [], openOnly: false, feedRows: [], unmatched: [], items: [], filter: "all", acc: "", q: "", pos: null, sel: null, snap: 0};
+const S = {byDist: [], shown: [], openOnly: false, feedRows: [], unmatched: [], items: [], filter: "washroom", typ: "", q: "", pos: null, sel: null, snap: 0};
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 // The City sometimes puts a link inside its comment text ("see <a href=...>the notice</a>"). Show that as a real link and everything else as plain text:
@@ -359,7 +359,7 @@ function toItem(f, kind, i) {
     status: (v => /^\s*\d+\s*$/.test(v) ? "" : v)(find(["status", "alert", "statusmessage", "servicealert"])),     // the backup files carry the status as a bare number (0, 1, 2): not text to show
     url: find(["url", "website", "link"]),
     hours: hourKey ? props[hourKey] : null,
-    accessFeatures,
+    accessFeatures, typeList: typeParts,
     access: Object.entries(props).some(([k, v]) => /access|universal/.test(norm(k)) && !negative(v))
       || /accessible|universal/i.test(Object.entries(props).filter(([k]) => /type/i.test(k)).map(([, v]) => v).join(" ")),
     extras: Object.entries(props).filter(([k, v]) => !used.has(norm(k)) && !norm(k).includes("hour")
@@ -919,37 +919,34 @@ const pill = s => { if (!s || /^\s*\d+\s*$/.test(s)) return ""; const t = s.toLo
 const icon = f => f.kind === "water" ? "💧" : "🚻";
 const kindLabel = f => f.dog ? "Dog bowl" : f.kind === "water" ? "Drinking water" : "Washroom";
 const kindClass = f => f.kind === "water" ? "water" : "wc";
-// dog bowls live in their own category: they are left out of All and Drinking water
-const inCategory = f => f.dog ? S.filter === "dog"
-  : S.filter === "dog" ? false
-  : S.filter === "all" || (S.filter === "access" ? f.access : S.filter === "bottle" ? f.bottle : f.kind === S.filter);
-// Accessible chip: "" = no accessibility filter, "*" = any accessible place, otherwise one accessible feature
-const inAcc = f => !S.acc || (S.acc === "*" ? f.access : (f.accessFeatures || []).includes(S.acc));
-let _accFor = null, _acc = {list: [], idx: new Map()}, _accOpts = [];
-function accInfo() {                                // every different accessible feature in the data, most common first
-  if (_accFor !== S.items) {
-    _accFor = S.items;
-    const count = new Map();
-    for (const f of S.items) for (const t of f.accessFeatures || []) count.set(t, (count.get(t) || 0) + 1);
-    const list = [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t]) => t);
-    _acc = {list, idx: new Map(list.map((t, i) => [t, i]))};
-    if (S.acc && S.acc !== "*" && !_acc.idx.has(S.acc)) S.acc = "";      // that feature isn't in the new data
-    syncAccMenu();
-  }
-  return _acc;
+const inCategory = f => f.kind === S.filter;
+// The Filter chip: its choices depend on the category, and they are the City's facility types
+const TYPE_OPTS = {
+  washroom: ["Accessible Washroom", "All-Gender Washroom", "Universal Washroom"],
+  water: ["Bottle Filling Station", "Dog Fountain", "Drinking Fountain", "Water Tap"]
+};
+const ALL_TYPE_OPTS = [...TYPE_OPTS.washroom, ...TYPE_OPTS.water];
+function hasType(f, opt) {
+  const types = f._tf || (f._tf = (f.typeList || []).map(fold));
+  if (opt === "Drinking Fountain" && f.dog) return false;      // a dog bowl is not a drinking fountain, whatever its generic type says
+  if (types.includes(fold(opt))) return true;
+  if (opt === "Dog Fountain") return !!f.dog;
+  if (opt === "Bottle Filling Station") return !!f.bottle;
+  if (opt === "Drinking Fountain") return !!f.fountain;
+  if (opt === "Accessible Washroom") return f.kind === "washroom" && !!f.access;
+  return false;
 }
-function syncAccMenu() {
-  if (!$("accMenu")) return;                                  // the chip bar isn't built yet
-  _accOpts = [["", "All"], ["*", "Any accessible place"], ..._acc.list.map(t => [t, t])];
-  $("accMenu").innerHTML = _accOpts.map(([k, l], i) => `<button class="dd-opt${k === S.acc ? " sel" : ""}" role="option" data-i="${i}">${esc(l)}</button>`).join("");
-  $("accLabel").textContent = S.acc && S.acc !== "*" ? S.acc : "Accessible";
-  $("accBtn").classList.toggle("on", !!S.acc);
+const inType = f => !S.typ || hasType(f, S.typ);
+function syncTypeMenu() {
+  if (!$("typMenu")) return;                                   // the chip bar isn't built yet
+  $("typMenu").innerHTML = (TYPE_OPTS[S.filter] || []).map((l, i) => `<button class="dd-opt${l === S.typ ? " sel" : ""}" role="option" data-i="${i}">${esc(l)}</button>`).join("");
+  $("typBtn").classList.toggle("on", !!S.typ);
 }
-function setAcc(k) {
-  S.acc = k; syncAccMenu();
+function setType(l) {                                          // tapping the chosen option again turns the filter off
+  S.typ = S.typ === l ? "" : l; syncTypeMenu();
   setMenu(false); applyFilter(); if (!S.sel) render();
 }
-const visible = () => S.items.filter(f => inCategory(f) && inAcc(f) && (!S.openOnly || openState(f) === true));
+const visible = () => S.items.filter(f => inCategory(f) && inType(f) && (!S.openOnly || openState(f) === true));
 
 /* ---------- Rendering ---------- */
 // All places are sent to the map once. Filters only hide/show them on the GPU, so tapping a filter rebuilds nothing.
@@ -975,10 +972,9 @@ function setPins(quiet) {
     if (update.length < 400) { try { src.updateData({update}); return; } catch (e) { /* fall back to the full redraw below */ } }
   }
   _pinItems = S.items; _pinFlags = S.items.map(pinFlags);
-  const AI = accInfo();
   const data = {type: "FeatureCollection", features: S.items.map((f, i) => {
     const st = openState(f);
-    return {type: "Feature", id: i, geometry: {type: "Point", coordinates: [f.lon, f.lat]}, properties: {i, kind: f.kind, closed: st === false ? 1 : 0, alert: isAlert(f) ? 1 : 0, open: st === true ? 1 : 0, bottle: f.bottle ? 1 : 0, dog: f.dog ? 1 : 0, af: "|" + (f.accessFeatures || []).map(t => AI.idx.get(t)).join("|") + "|", access: f.access ? 1 : 0}};
+    return {type: "Feature", id: i, geometry: {type: "Point", coordinates: [f.lon, f.lat]}, properties: {i, kind: f.kind, closed: st === false ? 1 : 0, alert: isAlert(f) ? 1 : 0, open: st === true ? 1 : 0, bottle: f.bottle ? 1 : 0, dog: f.dog ? 1 : 0, ty: "|" + ALL_TYPE_OPTS.reduce((a, o, i) => hasType(f, o) ? a.concat(i) : a, []).join("|") + "|", access: f.access ? 1 : 0}};
   })};
   if (!quiet) {                                            // start invisible…
     for (const k of ["circle-opacity", "circle-stroke-opacity"]) { map.setPaintProperty("dots", k + "-transition", {duration: 0}); map.setPaintProperty("dots", k, 0); }
@@ -992,13 +988,8 @@ function setPins(quiet) {
 function applyFilter() {
   if (!mapReady) return;
   const c = [];
-  if (S.filter === "dog") c.push(["==", ["get", "dog"], 1]);
-  else c.push(["!=", ["get", "dog"], 1]);                  // dog bowls only show in their own category
-  if (S.filter === "washroom" || S.filter === "water") c.push(["==", ["get", "kind"], S.filter]);
-  else if (S.filter === "bottle") c.push(["==", ["get", "bottle"], 1]);
-  else if (S.filter === "access") c.push(["==", ["get", "access"], 1]);
-  if (S.acc === "*") c.push(["==", ["get", "access"], 1]);
-  else if (S.acc) { const i = accInfo().idx.get(S.acc); if (i != null) c.push(["in", "|" + i + "|", ["get", "af"]]); }
+  c.push(["==", ["get", "kind"], S.filter]);
+  if (S.typ) { const i = ALL_TYPE_OPTS.indexOf(S.typ); if (i >= 0) c.push(["in", "|" + i + "|", ["get", "ty"]]); }
   if (S.openOnly) c.push(["==", ["get", "open"], 1]);
   map.setFilter("dots", c.length ? ["all", ...c] : null);
 }
@@ -1085,16 +1076,15 @@ function render() {
   highlight(null);
   dv.hidden = true; dv.innerHTML = ""; lv.hidden = false;
   // coming back from a place with nothing changed: keep the list exactly as it was
-  accInfo();
-  const lk = [S.filter, S.acc, S.openOnly, S.q].join("|");
+  const lk = [S.filter, S.typ, S.openOnly, S.q].join("|");
   if (lk !== _limitKey) { _limitKey = lk; S.limit = PAGE; }        // a new search or filter starts again from the first page
-  const sig = [S.filter, S.acc, S.openOnly, S.q, S.limit, S.distVer, S.items.length, STATE_VER, sourceNote].join("|");
+  const sig = [S.filter, S.typ, S.openOnly, S.q, S.limit, S.distVer, S.items.length, STATE_VER, sourceNote].join("|");
   if (sig === _listSig && lv.firstChild) return;
   _listSig = sig;
   const q = fold(S.q);
   const all = [];
   for (const f of S.byDist) {
-    if (!inCategory(f) || !inAcc(f) || (S.openOnly && openState(f) !== true)) continue;
+    if (!inCategory(f) || !inType(f) || (S.openOnly && openState(f) !== true)) continue;
     if (q && !((f._s || (f._s = fold(`${f.name} ${f.address || ""} ${f.details || ""} ${f.kind === "water" ? "drinking water" : "washroom"}${f.access ? " accessible" : ""}${f.bottle ? " bottle refill" : ""}${f.dog ? " dog bowl" : ""}${f.fountain ? " drinking fountain" : ""}`))) + statusWords(f)).includes(q)) continue;
     all.push([f, f.d]);
   }
@@ -1106,7 +1096,7 @@ function render() {
       <div class="tx"><div class="nm">${esc(f.name)}</div><div class="sub">${esc(f.address || kindLabel(f))}</div>${openPill(f)}${(u => u ? ` <span class="until">${esc(u)}</span>` : "")(untilText(f))} ${pill(f.status)}${f.dog ? ' <span class="pill dogp">Dog bowl</span>' : f.fountain ? ' <span class="pill pink">Fountain</span>' : ""}${f.bottle ? ' <span class="pill blue">Bottle refill</span>' : ""}${f.access ? ' <span class="pill purple">Accessible</span>' : ""}${updated(f) ? `<div class="sub" style="font-size:12px">Changed ${esc(updated(f))}</div>` : ""}</div>
       <div class="dist">${S.pos ? fmt(d) : ""}</div></button>`).join("") + (total > list.length ? `<button id="more" class="more" type="button">Load more results<span> · ${total - list.length} left</span></button>` : "") + `<div class="foot">${esc(sourceNote)} Map: OpenFreeMap © OpenMapTiles, data © OpenStreetMap contributors.
       <details id="dbg"><summary>Debug info</summary><div id="dbgbody"></div></details></div>`
-    : S.items.length ? `<div class="empty"><b>No results found</b>${S.q ? `<br>Nothing matches “${esc(S.q.trim())}”${S.filter !== "all" || S.acc || S.openOnly ? " with these filters" : ""}.` : S.filter !== "all" || S.acc || S.openOnly ? "<br>Nothing matches these filters." : ""}<br><button id="reset" class="more" type="button">${S.q || S.filter !== "all" || S.acc || S.openOnly ? "Clear search and filters" : "Reload"}</button></div>`
+    : S.items.length ? `<div class="empty"><b>No results found</b>${S.q ? `<br>Nothing matches “${esc(S.q.trim())}”${S.typ || S.openOnly ? " with these filters" : ""}.` : S.typ || S.openOnly ? "<br>Nothing matches these filters." : ""}<br><button id="reset" class="more" type="button">${S.q || S.typ || S.openOnly ? "Clear search and filters" : "Reload"}</button></div>`
     : `<div class="empty">Loading…</div>`;
   _rowList = list;                                          // the rows are looked up here when one is tapped
 }
@@ -1160,26 +1150,27 @@ $("chips").innerHTML = `<div class="dd">
   <div class="dd-menu" id="catMenu" role="listbox" hidden>${FILTERS.map(([k, l]) => `<button class="dd-opt${k === S.filter ? " sel" : ""}" role="option" data-k="${k}">${l}</button>`).join("")}</div>
 </div>
 <div class="dd">
-  <button class="chip dd-btn" id="accBtn" aria-haspopup="listbox" aria-expanded="false"><span id="accLabel">Accessible</span>${CHEVRON}</button>
-  <div class="dd-menu" id="accMenu" role="listbox" hidden></div>
+  <button class="chip dd-btn" id="typBtn" aria-haspopup="listbox" aria-expanded="false"><span>Filter</span>${CHEVRON}</button>
+  <div class="dd-menu" id="typMenu" role="listbox" hidden></div>
 </div>
 <button class="chip toggle" id="openChip" aria-pressed="false">Open</button>`;
 function setMenu(open, which = "cat") {                // only one menu open at a time; setMenu(false) closes both
-  for (const m of ["cat", "acc"]) { const o = open && m === which; $(m + "Menu").hidden = !o; $(m + "Btn").setAttribute("aria-expanded", o); }
+  for (const m of ["cat", "typ"]) { const o = open && m === which; $(m + "Menu").hidden = !o; $(m + "Btn").setAttribute("aria-expanded", o); }
   $("top").classList.toggle("open", open);            // lift the menu above the bottom sheet while it is open
 }
 $("catBtn").onclick = e => { e.stopPropagation(); setMenu($("catMenu").hidden, "cat"); };
-$("accBtn").onclick = e => { e.stopPropagation(); setMenu($("accMenu").hidden, "acc"); };
-$("accMenu").onclick = e => { const o = e.target.closest(".dd-opt"); if (o && _accOpts[+o.dataset.i]) setAcc(_accOpts[+o.dataset.i][0]); };
+$("typBtn").onclick = e => { e.stopPropagation(); setMenu($("typMenu").hidden, "typ"); };
+$("typMenu").onclick = e => { const o = e.target.closest(".dd-opt"); const l = o && (TYPE_OPTS[S.filter] || [])[+o.dataset.i]; if (l) setType(l); };
+syncTypeMenu();
 function setCategory(k) {
-  S.filter = k;
+  S.filter = k; S.typ = ""; syncTypeMenu();        // the Filter choices belong to the category
   $("catLabel").textContent = FILTERS.find(([x]) => x === k)[1];
   $("catMenu").querySelectorAll(".dd-opt").forEach(x => x.classList.toggle("sel", x.dataset.k === k));
   setMenu(false); applyFilter(); if (!S.sel) render();      // an open detail page stays; the list underneath is rebuilt when you go back
 }
 function resetFilters() {                  // from "No results found": back to everything
   S.q = ""; $("search").value = ""; $("clear").hidden = true;
-  setOpenOnly(false); setAcc(""); setCategory("all");
+  S.typ = ""; syncTypeMenu(); setOpenOnly(false);        // the category stays; the Filter choice and Open are cleared
   $("body").scrollTop = 0;
 }
 function setOpenOnly(on) {
