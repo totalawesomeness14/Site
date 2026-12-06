@@ -30,6 +30,7 @@ html{-webkit-text-size-adjust:100%}
 .dd-btn[aria-expanded="true"] svg{transform:rotate(180deg)}
 .dd-menu{position:absolute;top:calc(100% + 6px);left:0;width:max-content;min-width:150px;border-radius:14px;overflow:hidden;background:rgba(255,255,255,.7);background:color-mix(in srgb,var(--chip) 65%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);box-shadow:0 4px 16px rgba(0,0,0,.3)}
 .dd-menu[hidden]{display:none}
+#accMenu{max-width:calc(100vw - 24px)}#accMenu .dd-opt{white-space:normal;overflow-wrap:anywhere;padding-top:12px;padding-bottom:12px}
 .dd-opt{display:block;width:100%;min-height:48px;padding:0 14px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--fg);font-size:16px;font-family:inherit;text-align:left}
 .dd-opt:last-child{border-bottom:0}
 .dd-opt.sel{background:var(--accent);color:#fff}
@@ -61,7 +62,7 @@ html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font:16p
 #toast{white-space:pre-wrap;word-break:break-word;max-height:30vh;overflow:auto;margin:6px 12px 0;padding:10px 14px;border-radius:12px;background:rgba(255,255,255,.55);background:color-mix(in srgb,var(--chip) 50%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);box-shadow:0 1px 4px rgba(0,0,0,.25);font-size:14px;display:none}
 #loc{display:grid;place-items:center;padding:0;flex:none;width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.55);background:color-mix(in srgb,var(--chip) 50%,transparent);color:var(--muted);font-size:22px;box-shadow:0 1px 4px rgba(0,0,0,.25)}
 .maplibregl-ctrl-attrib{font-size:10px}
-#sheet{position:fixed;left:0;right:0;bottom:0;z-index:1001;height:var(--h,32dvh);height:var(--h,32vh);background:var(--bg);background:color-mix(in srgb,var(--bg) 75%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-radius:18px 18px 0 0;box-shadow:0 -2px 12px rgba(0,0,0,.25);display:flex;flex-direction:column;transition:height .25s ease}
+#sheet{position:fixed;left:0;right:0;bottom:0;z-index:1001;height:var(--h,45vh);height:var(--h,45dvh);background:var(--bg);background:color-mix(in srgb,var(--bg) 75%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-radius:18px 18px 0 0;box-shadow:0 -2px 12px rgba(0,0,0,.25);display:flex;flex-direction:column;transition:height .25s ease}
 #area{position:absolute;left:50%;bottom:calc(100% + 12px);transform:translateX(-50%);min-height:44px;padding:0 18px;border:0;border-radius:22px;background:var(--chip);background:color-mix(in srgb,var(--chip) 85%,transparent);color:var(--accent);font-size:15px;font-weight:600;line-height:1;font-family:inherit;-webkit-appearance:none;appearance:none;white-space:nowrap;box-shadow:0 1px 6px rgba(0,0,0,.35)}
 #area[hidden]{display:none}
 @media (prefers-color-scheme:dark){#area{color:#f3f4f6}}
@@ -147,7 +148,7 @@ const SOURCES = [
   {kind: "water", slugs: ["parks-drinking-fountains"]}
 ];
 const DEFAULT = [43.6532, -79.3832];
-const FILTERS = [["all", "All"], ["washroom", "Washrooms"], ["water", "Drinking water"], ["bottle", "Bottle refill"], ["access", "Accessible"], ["dog", "Dog bowls"]];
+const FILTERS = [["all", "All"], ["washroom", "Washrooms"], ["water", "Drinking water"], ["bottle", "Bottle refill"], ["dog", "Dog bowls"]];
 const SNAPS = [0.1, 0.45, 0.9];            // [0] is worked out from the real size of the search bar (see updatePeek)
 const PEEK = 0, MID = 1, FULL = 2;
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)");       // the iPhone "Reduce Motion" setting: no sliding, flying or fading
@@ -165,7 +166,7 @@ function tfetch(url, opts) {
     .catch(e => { throw (e && e.name === "AbortError") ? new Error("timed out") : e; })
     .finally(() => clearTimeout(t));
 }
-const S = {byDist: [], shown: [], openOnly: false, feedRows: [], unmatched: [], items: [], filter: "all", q: "", pos: null, sel: null, snap: 0};
+const S = {byDist: [], shown: [], openOnly: false, feedRows: [], unmatched: [], items: [], filter: "all", acc: "", q: "", pos: null, sel: null, snap: 0};
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 // The City sometimes puts a link inside its comment text ("see <a href=...>the notice</a>"). Show that as a real link and everything else as plain text:
@@ -208,8 +209,8 @@ const fold = s => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").rep
 /* ---------- Map (MapLibre GL: drawn on the GPU, so zooming stays smooth with thousands of dots) ---------- */
 // dot colours for the map; the dark ones are toned down (and ringed in dark grey, not white) so they don't glare against the dark map
 const PALETTE = {
-  light: {wc: "#4f46e5", water: "#0284c7", alert: "#f59e0b", closed: "#9ca3af", stroke: "#ffffff", open: 1, shut: 0.7},
-  dark:  {wc: "#4d54b5", water: "#1f78a6", alert: "#b8730f", closed: "#555b66", stroke: "#a3a3ad", open: 1, shut: 0.7}
+  light: {wc: "#4f46e5", water: "#0284c7", wcOpen: "#4f46e5", waterOpen: "#0284c7", alert: "#f59e0b", closed: "#9ca3af", stroke: "#ffffff", strokeOpen: "#ffffff", open: 1, shut: 0.7},
+  dark:  {wc: "#4d54b5", water: "#1f78a6", wcOpen: "#7a82f2", waterOpen: "#38b0ec", alert: "#b8730f", closed: "#555b66", stroke: "#a3a3ad", strokeOpen: "#e5e7eb", open: 1, shut: 0.7}
 };
 const palette = () => darkQuery.matches ? PALETTE.dark : PALETTE.light;
 const EMPTY = {type: "FeatureCollection", features: []};
@@ -242,9 +243,11 @@ const dotPaint = () => {
   const c = palette();
   return {
     "circle-radius": 9,
-    "circle-color": ["case", ["==", ["get", "closed"], 1], c.closed, ["==", ["get", "alert"], 1], c.alert, ["==", ["get", "kind"], "water"], c.water, c.wc],
+    "circle-color": ["case", ["==", ["get", "closed"], 1], c.closed, ["==", ["get", "alert"], 1], c.alert,
+      ["==", ["get", "open"], 1], ["case", ["==", ["get", "kind"], "water"], c.waterOpen, c.wcOpen],      // open places are the brightest in dark mode
+      ["==", ["get", "kind"], "water"], c.water, c.wc],
     "circle-opacity": ["case", ["==", ["get", "closed"], 1], c.shut, c.open],
-    "circle-stroke-width": 2, "circle-stroke-color": c.stroke,
+    "circle-stroke-width": 2, "circle-stroke-color": ["case", ["==", ["get", "closed"], 1], c.stroke, ["==", ["get", "open"], 1], c.strokeOpen, c.stroke],
     "circle-stroke-opacity": ["case", ["==", ["get", "closed"], 1], c.shut, c.open]
   };
 };
@@ -869,7 +872,7 @@ const openPill = f => {
   const L = f.live;
   if (L && liveClosed(L)) return '<span class="pill red">' + (liveSeasonal(L) ? 'Closed for the season' : 'Closed') + '</span>';
   const s = openState(f);                           // follows the posted hours, even when the City's feed says open
-  const shut = '<span class="pill red">' + (offSeason(f) ? 'Closed for the season' : 'Closed now') + '</span>';
+  const shut = '<span class="pill red">' + (offSeason(f) ? 'Closed for the season' : 'Closed') + '</span>';
   if (L && L.status === 2) return s === false ? shut : '<span class="pill orange">Service alert</span>';
   if (s === true) return '<span class="pill green">Open</span>';
   if (s === false) return shut;
@@ -920,7 +923,33 @@ const kindClass = f => f.kind === "water" ? "water" : "wc";
 const inCategory = f => f.dog ? S.filter === "dog"
   : S.filter === "dog" ? false
   : S.filter === "all" || (S.filter === "access" ? f.access : S.filter === "bottle" ? f.bottle : f.kind === S.filter);
-const visible = () => S.items.filter(f => inCategory(f) && (!S.openOnly || openState(f) === true));
+// Accessible chip: "" = no accessibility filter, "*" = any accessible place, otherwise one accessible feature
+const inAcc = f => !S.acc || (S.acc === "*" ? f.access : (f.accessFeatures || []).includes(S.acc));
+let _accFor = null, _acc = {list: [], idx: new Map()}, _accOpts = [];
+function accInfo() {                                // every different accessible feature in the data, most common first
+  if (_accFor !== S.items) {
+    _accFor = S.items;
+    const count = new Map();
+    for (const f of S.items) for (const t of f.accessFeatures || []) count.set(t, (count.get(t) || 0) + 1);
+    const list = [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t]) => t);
+    _acc = {list, idx: new Map(list.map((t, i) => [t, i]))};
+    if (S.acc && S.acc !== "*" && !_acc.idx.has(S.acc)) S.acc = "";      // that feature isn't in the new data
+    syncAccMenu();
+  }
+  return _acc;
+}
+function syncAccMenu() {
+  if (!$("accMenu")) return;                                  // the chip bar isn't built yet
+  _accOpts = [["", "All"], ["*", "Any accessible place"], ..._acc.list.map(t => [t, t])];
+  $("accMenu").innerHTML = _accOpts.map(([k, l], i) => `<button class="dd-opt${k === S.acc ? " sel" : ""}" role="option" data-i="${i}">${esc(l)}</button>`).join("");
+  $("accLabel").textContent = S.acc && S.acc !== "*" ? S.acc : "Accessible";
+  $("accBtn").classList.toggle("on", !!S.acc);
+}
+function setAcc(k) {
+  S.acc = k; syncAccMenu();
+  setMenu(false); applyFilter(); if (!S.sel) render();
+}
+const visible = () => S.items.filter(f => inCategory(f) && inAcc(f) && (!S.openOnly || openState(f) === true));
 
 /* ---------- Rendering ---------- */
 // All places are sent to the map once. Filters only hide/show them on the GPU, so tapping a filter rebuilds nothing.
@@ -946,9 +975,10 @@ function setPins(quiet) {
     if (update.length < 400) { try { src.updateData({update}); return; } catch (e) { /* fall back to the full redraw below */ } }
   }
   _pinItems = S.items; _pinFlags = S.items.map(pinFlags);
+  const AI = accInfo();
   const data = {type: "FeatureCollection", features: S.items.map((f, i) => {
     const st = openState(f);
-    return {type: "Feature", id: i, geometry: {type: "Point", coordinates: [f.lon, f.lat]}, properties: {i, kind: f.kind, closed: st === false ? 1 : 0, alert: isAlert(f) ? 1 : 0, open: st === true ? 1 : 0, bottle: f.bottle ? 1 : 0, dog: f.dog ? 1 : 0, access: f.access ? 1 : 0}};
+    return {type: "Feature", id: i, geometry: {type: "Point", coordinates: [f.lon, f.lat]}, properties: {i, kind: f.kind, closed: st === false ? 1 : 0, alert: isAlert(f) ? 1 : 0, open: st === true ? 1 : 0, bottle: f.bottle ? 1 : 0, dog: f.dog ? 1 : 0, af: "|" + (f.accessFeatures || []).map(t => AI.idx.get(t)).join("|") + "|", access: f.access ? 1 : 0}};
   })};
   if (!quiet) {                                            // start invisible…
     for (const k of ["circle-opacity", "circle-stroke-opacity"]) { map.setPaintProperty("dots", k + "-transition", {duration: 0}); map.setPaintProperty("dots", k, 0); }
@@ -967,6 +997,8 @@ function applyFilter() {
   if (S.filter === "washroom" || S.filter === "water") c.push(["==", ["get", "kind"], S.filter]);
   else if (S.filter === "bottle") c.push(["==", ["get", "bottle"], 1]);
   else if (S.filter === "access") c.push(["==", ["get", "access"], 1]);
+  if (S.acc === "*") c.push(["==", ["get", "access"], 1]);
+  else if (S.acc) { const i = accInfo().idx.get(S.acc); if (i != null) c.push(["in", "|" + i + "|", ["get", "af"]]); }
   if (S.openOnly) c.push(["==", ["get", "open"], 1]);
   map.setFilter("dots", c.length ? ["all", ...c] : null);
 }
@@ -1010,7 +1042,16 @@ let _listSig = "", _rowList = [], _limitKey = "";
 const PAGE = 100;                         // places shown at first, and added by each "Load more results"
 for (const ev of ["pointerdown", "mousedown"]) $("listView").addEventListener(ev, e => { if (e.target.closest(".row") && document.activeElement === $("search")) e.preventDefault(); });
 $("listView").addEventListener("click", e => {
-  if (e.target.closest("#more")) { S.limit = (S.limit || PAGE) + PAGE; render(); return; }
+  if (e.target.closest("#more")) {
+    // keep the list exactly where it is: note which row is at the top of the view, add the next page, then put that row back at the same spot
+    const body = $("body"), top = body.getBoundingClientRect().top;
+    const anchor = [...$("listView").querySelectorAll(".row")].find(r => r.getBoundingClientRect().bottom > top + 1);
+    const offset = anchor ? anchor.getBoundingClientRect().top - top : 0, idx = anchor ? anchor.dataset.i : null;
+    S.limit = (S.limit || PAGE) + PAGE; render();
+    const again = idx != null && $("listView").querySelector(`.row[data-i="${idx}"]`);
+    if (again) body.scrollTop += again.getBoundingClientRect().top - top - offset;
+    return;
+  }
   if (e.target.closest("#reset")) { resetFilters(); return; }
   const row = e.target.closest(".row");
   if (row && _rowList[+row.dataset.i]) select(_rowList[+row.dataset.i][0], true);
@@ -1044,15 +1085,16 @@ function render() {
   highlight(null);
   dv.hidden = true; dv.innerHTML = ""; lv.hidden = false;
   // coming back from a place with nothing changed: keep the list exactly as it was
-  const lk = [S.filter, S.openOnly, S.q].join("|");
+  accInfo();
+  const lk = [S.filter, S.acc, S.openOnly, S.q].join("|");
   if (lk !== _limitKey) { _limitKey = lk; S.limit = PAGE; }        // a new search or filter starts again from the first page
-  const sig = [S.filter, S.openOnly, S.q, S.limit, S.distVer, S.items.length, STATE_VER, sourceNote].join("|");
+  const sig = [S.filter, S.acc, S.openOnly, S.q, S.limit, S.distVer, S.items.length, STATE_VER, sourceNote].join("|");
   if (sig === _listSig && lv.firstChild) return;
   _listSig = sig;
   const q = fold(S.q);
   const all = [];
   for (const f of S.byDist) {
-    if (!inCategory(f) || (S.openOnly && openState(f) !== true)) continue;
+    if (!inCategory(f) || !inAcc(f) || (S.openOnly && openState(f) !== true)) continue;
     if (q && !((f._s || (f._s = fold(`${f.name} ${f.address || ""} ${f.details || ""} ${f.kind === "water" ? "drinking water" : "washroom"}${f.access ? " accessible" : ""}${f.bottle ? " bottle refill" : ""}${f.dog ? " dog bowl" : ""}${f.fountain ? " drinking fountain" : ""}`))) + statusWords(f)).includes(q)) continue;
     all.push([f, f.d]);
   }
@@ -1064,7 +1106,7 @@ function render() {
       <div class="tx"><div class="nm">${esc(f.name)}</div><div class="sub">${esc(f.address || kindLabel(f))}</div>${openPill(f)}${(u => u ? ` <span class="until">${esc(u)}</span>` : "")(untilText(f))} ${pill(f.status)}${f.dog ? ' <span class="pill dogp">Dog bowl</span>' : f.fountain ? ' <span class="pill pink">Fountain</span>' : ""}${f.bottle ? ' <span class="pill blue">Bottle refill</span>' : ""}${f.access ? ' <span class="pill purple">Accessible</span>' : ""}${updated(f) ? `<div class="sub" style="font-size:12px">Changed ${esc(updated(f))}</div>` : ""}</div>
       <div class="dist">${S.pos ? fmt(d) : ""}</div></button>`).join("") + (total > list.length ? `<button id="more" class="more" type="button">Load more results<span> · ${total - list.length} left</span></button>` : "") + `<div class="foot">${esc(sourceNote)} Map: OpenFreeMap © OpenMapTiles, data © OpenStreetMap contributors.
       <details id="dbg"><summary>Debug info</summary><div id="dbgbody"></div></details></div>`
-    : S.items.length ? `<div class="empty"><b>No results found</b>${S.q ? `<br>Nothing matches “${esc(S.q.trim())}”${S.filter !== "all" || S.openOnly ? " with these filters" : ""}.` : S.filter !== "all" || S.openOnly ? "<br>Nothing matches these filters." : ""}<br><button id="reset" class="more" type="button">${S.q || S.filter !== "all" || S.openOnly ? "Clear search and filters" : "Reload"}</button></div>`
+    : S.items.length ? `<div class="empty"><b>No results found</b>${S.q ? `<br>Nothing matches “${esc(S.q.trim())}”${S.filter !== "all" || S.acc || S.openOnly ? " with these filters" : ""}.` : S.filter !== "all" || S.acc || S.openOnly ? "<br>Nothing matches these filters." : ""}<br><button id="reset" class="more" type="button">${S.q || S.filter !== "all" || S.acc || S.openOnly ? "Clear search and filters" : "Reload"}</button></div>`
     : `<div class="empty">Loading…</div>`;
   _rowList = list;                                          // the rows are looked up here when one is tapped
 }
@@ -1117,13 +1159,18 @@ $("chips").innerHTML = `<div class="dd">
   <button class="chip dd-btn" id="catBtn" aria-haspopup="listbox" aria-expanded="false"><span id="catLabel">${FILTERS[0][1]}</span>${CHEVRON}</button>
   <div class="dd-menu" id="catMenu" role="listbox" hidden>${FILTERS.map(([k, l]) => `<button class="dd-opt${k === S.filter ? " sel" : ""}" role="option" data-k="${k}">${l}</button>`).join("")}</div>
 </div>
+<div class="dd">
+  <button class="chip dd-btn" id="accBtn" aria-haspopup="listbox" aria-expanded="false"><span id="accLabel">Accessible</span>${CHEVRON}</button>
+  <div class="dd-menu" id="accMenu" role="listbox" hidden></div>
+</div>
 <button class="chip toggle" id="openChip" aria-pressed="false">Open</button>`;
-function setMenu(open) {
-  $("catMenu").hidden = !open;
-  $("catBtn").setAttribute("aria-expanded", open);
+function setMenu(open, which = "cat") {                // only one menu open at a time; setMenu(false) closes both
+  for (const m of ["cat", "acc"]) { const o = open && m === which; $(m + "Menu").hidden = !o; $(m + "Btn").setAttribute("aria-expanded", o); }
   $("top").classList.toggle("open", open);            // lift the menu above the bottom sheet while it is open
 }
-$("catBtn").onclick = e => { e.stopPropagation(); setMenu($("catMenu").hidden); };
+$("catBtn").onclick = e => { e.stopPropagation(); setMenu($("catMenu").hidden, "cat"); };
+$("accBtn").onclick = e => { e.stopPropagation(); setMenu($("accMenu").hidden, "acc"); };
+$("accMenu").onclick = e => { const o = e.target.closest(".dd-opt"); if (o && _accOpts[+o.dataset.i]) setAcc(_accOpts[+o.dataset.i][0]); };
 function setCategory(k) {
   S.filter = k;
   $("catLabel").textContent = FILTERS.find(([x]) => x === k)[1];
@@ -1132,7 +1179,7 @@ function setCategory(k) {
 }
 function resetFilters() {                  // from "No results found": back to everything
   S.q = ""; $("search").value = ""; $("clear").hidden = true;
-  setOpenOnly(false); setCategory("all");
+  setOpenOnly(false); setAcc(""); setCategory("all");
   $("body").scrollTop = 0;
 }
 function setOpenOnly(on) {
@@ -1141,7 +1188,7 @@ function setOpenOnly(on) {
   applyFilter(); if (!S.sel) render();
 }
 $("catMenu").onclick = e => { const o = e.target.closest(".dd-opt"); if (o) setCategory(o.dataset.k); };
-document.addEventListener("click", e => { if (!$("catMenu").hidden && !e.target.closest(".dd")) setMenu(false); });
+document.addEventListener("click", e => { if (!e.target.closest(".dd")) setMenu(false); });
 $("openChip").onclick = () => setOpenOnly(!S.openOnly);
 $("search").oninput = e => { S.q = e.target.value; S.sel = null; $("clear").hidden = !e.target.value; render(); };
 const keepKeyboard = e => e.preventDefault();            // tapping × must not close the keyboard
@@ -1198,11 +1245,11 @@ function setMe(lat, lon) {                 // the blue location dot
   else { const el = document.createElement("div"); el.className = "me"; el.innerHTML = '<span class="pulse"></span><span class="dot"></span>'; me = new maplibregl.Marker({element: el}).setLngLat([lon, lat]).addTo(map); }
 }
 // "Search this area" (only while location isn't shared): drop the dot in the middle of the map you can see, between the top bar and the sheet
-// after pressing it, the button stays away until the map has been moved and then left still for one second
-let areaHold = false, areaMoved = false, areaTimer = 0, areaMoving = false, areaShowTimer = 0;
+// the button stays away when the page opens, and again after pressing it, until the person moves the map and leaves it still for one second
+let areaHold = true, areaMoved = false, areaTimer = 0, areaMoving = false, areaShowTimer = 0;
 function syncAreaBtn() { $("area").hidden = areaHold || areaMoving || $("loc").classList.contains("on") || S.snap === FULL || !!S.sel; }
 function watchMapForArea() {
-  map.on("movestart", () => { clearTimeout(areaTimer); clearTimeout(areaShowTimer); areaMoving = true; syncAreaBtn(); if (areaHold) areaMoved = true; });     // hidden while the map is moving...
+  map.on("movestart", e => { clearTimeout(areaTimer); clearTimeout(areaShowTimer); areaMoving = true; syncAreaBtn(); if (areaHold && e.originalEvent) areaMoved = true; });     // hidden while the map is moving...
   map.on("moveend", () => {
     clearTimeout(areaShowTimer);
     areaShowTimer = setTimeout(() => { areaMoving = false; syncAreaBtn(); }, 1000);          // ...and for one second after it stops
@@ -1216,6 +1263,7 @@ $("area").onclick = () => {
   const r = map.getContainer().getBoundingClientRect();
   const topY = Math.max($("chips").getBoundingClientRect().bottom, 0), sheetY = sheet.getBoundingClientRect().top;
   const c = map.unproject([r.width / 2, (topY + sheetY) / 2 - r.top]);
+  resetPage();
   setPosition(c.lat, c.lng);
   setPin(c.lat, c.lng);
   renderSoon();
@@ -1241,8 +1289,10 @@ function locate(fly, panOnly) {
     centered = true; renderSoon();
   }, err => { if (err && err.code === 1) $("loc").classList.remove("on"); locToast(err && err.code === 1 ? "Location permission denied." : "Couldn’t get your location.", 4000); }, {enableHighAccuracy: true, timeout: 10000});
 }
+// pressing Search this area or the location button starts the list again from the first 100 places
+function resetPage() { if ((S.limit || PAGE) > PAGE) { S.limit = PAGE; $("body").scrollTop = 0; } }
 let locPressed = false;
-$("loc").onclick = () => { const first = !locPressed; locPressed = true; locate(true, first); };      // the first press only moves to your location; later presses zoom in
+$("loc").onclick = () => { const first = !locPressed; locPressed = true; resetPage(); renderSoon(); locate(true, first); };      // the first press only moves to your location; later presses zoom in
 
 /* ---------- Bottom sheet (tap or drag the handle) ---------- */
 const sheet = $("sheet");
@@ -1264,7 +1314,8 @@ function updatePeek() {
   SNAPS[PEEK] = peekPx() / innerHeight;
   if (S.snap === PEEK) setSnap(PEEK);
 }
-function setSnap(i) { S.snap = i; sheet.style.setProperty("--h", i === PEEK ? peekPx() + "px" : SNAPS[i] * 100 + "vh"); syncAreaBtn(); }
+const VH = CSS.supports("height", "1dvh") ? "dvh" : "vh";             // the same unit the CSS default uses, so the sheet doesn't shift when the script first sets its height
+function setSnap(i) { S.snap = i; sheet.style.setProperty("--h", i === PEEK ? peekPx() + "px" : SNAPS[i] * 100 + VH); syncAreaBtn(); }
 updatePeek(); setSnap(MID);
 addEventListener("resize", updatePeek);
 let startY = 0, startH = 0, moved = false;
