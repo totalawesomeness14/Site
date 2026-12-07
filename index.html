@@ -23,7 +23,7 @@
 @media (prefers-color-scheme:dark){:root{--c-wc:#4d54b5;--c-water:#1f78a6;--bg:#1c1c1e;--fg:#f3f4f6;--muted:#9ca3af;--line:#3a3a3c;--chip:#2c2c2e;--accent:#818cf8;--wc:#818cf8;--water:#38bdf8}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{-webkit-text-size-adjust:100%}
-#chips{overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:none;overscroll-behavior-x:contain}
+#chips{overflow-x:auto;overflow-y:hidden;scrollbar-width:none;overscroll-behavior-x:contain}
 .dd{position:relative;display:inline-block}
 .dd-btn{display:inline-flex;align-items:center;gap:8px}
 .dd-btn svg{width:14px;height:14px;flex:none;transition:transform .15s}
@@ -243,11 +243,13 @@ function startMap() {
     map = new maplibregl.Map({
       container: "map",
       style: styleDark ? STYLE_DARK : STYLE_LIGHT,
-      center: saved ? saved.c : [DEFAULT[1], DEFAULT[0]], zoom: 12,      // the last position is remembered, the zoom always starts fresh at 12 maxPitch: 0, dragRotate: false, attributionControl: false, renderWorldCopies: false
+      center: saved ? saved.c : [DEFAULT[1], DEFAULT[0]], zoom: 12,      // the last position is remembered, the zoom always starts fresh at 12
+      maxPitch: 0, dragRotate: false, attributionControl: false, renderWorldCopies: false
     });
     map.addControl(new maplibregl.AttributionControl({compact: true}), "bottom-right");
     map.touchZoomRotate.disableRotation();
     if (saved) viewRestored = true;       // the automatic location fix then leaves the remembered view alone
+    map.getCanvas().addEventListener("webglcontextlost", () => { _gpuLost = true; });
     map.on("moveend", saveViewSoon);
     addEventListener("pagehide", saveView);
     document.addEventListener("visibilitychange", () => { if (document.hidden) saveView(); });
@@ -346,7 +348,7 @@ function toItem(f, kind, i) {
     kind = /drinking|fountain|bottle|water/.test(hay) && !/washroom|restroom|toilet/.test(hay) ? "water" : "washroom";
   }
   const textOf = re => Object.entries(props).filter(([k]) => re.test(k)).map(([, v]) => v).join(" ");
-  const isBottle = /bottle|refill|fill(er|ing)/i.test(textOf(/type|categ|alternative|name|detail|descr/i));
+  const isBottle = /bottle|refill|fill(er|ing)/i.test(textOf(/type|categ|alternative|name/i));      // not the location details or description: a plain fountain "near the bottle refill station" is not one
   // Dog bowls: only when the City's own facility type says dog (a Dog Fountain), or the NAME clearly says dog/pet fountain or bowl.
   // The location notes are not checked: human fountains often just say they are near an off-leash area.
   // A place that has a drinking fountain AND a dog fountain/bowl stays under drinking water, and a bottle filling station is never a dog bowl.
@@ -356,20 +358,14 @@ function toItem(f, kind, i) {
     if (t.length > 120 || /[.!?]\s/.test(t)) return null;
     return t.split(/\s*(?:,|;|\||\n|\/|\band\b)\s*/i).map(x => x.trim()).filter(x => x && x.length <= 40 && !/^(yes|y|true|1|none|n\/a|accessible|universal)$/i.test(x));
   };
-  const accessEntries = Object.entries(props).filter(([k, v]) => /access|universal/.test(norm(k)) && v != null && !negative(String(v)));
-  const accessFeatures = [...new Set(accessEntries.flatMap(([, v]) => accessParts(v) || []))];
-  const accessHidden = new Set(accessEntries.filter(([, v]) => accessParts(v) !== null).map(([k]) => k));
   const typeParts = Object.entries(props).filter(([k]) => norm(k) === "type").flatMap(([, v]) => String(v).split(/\s*(?:,|;|&|\/|\band\b)\s*/i)).map(t => t.trim()).filter(Boolean);
   const nameText = textOf(/name/i);
   const HUMAN = /drinking\s*(fountain|water)|water\s*fountain|bubbler/i;
   const dogSaid = typeParts.some(t => /\b(dog|pet)\b/i.test(t)) || /\b(dog|pet)\s*(fountain|bowl|water\w*|dish)\b/i.test(nameText);
   const humanSaid = HUMAN.test(nameText) || (typeParts.length > 1 && typeParts.some(t => HUMAN.test(t)));      // a plain "Drinking Fountain" type says nothing: it is on nearly every row
   const isDog = kind === "water" && !isBottle && dogSaid && !humanSaid;
-  return {
+  const item = {
     id: kind + i, kind, lat, lon, address, dog: isDog,
-    // every different type becomes a pill, except the ones that already have one (bottle filling station, drinking fountain) or just repeat the Washroom heading
-    types: [...new Set(Object.entries(props).filter(([k]) => norm(k) === "type").flatMap(([, v]) => String(v).split(/\s*(?:,|;|&|\/|\band\b)\s*/i))
-      .map(t => t.trim()).filter(t => t && !/^none$/i.test(t) && !/bottle|refill|fill(er|ing)|drinking fountain|water fountain|bubbler|^washroom building$/i.test(t) && !(isDog && /\b(dog|pet)\b/i.test(t))))],
     fountain: Object.entries(props).some(([k, v]) => norm(k) === "type" && /drinking fountain/i.test(String(v))),
     bottle: isBottle,
     props,
@@ -383,13 +379,26 @@ function toItem(f, kind, i) {
     status: (v => /^\s*\d+\s*$/.test(v) ? "" : v)(find(["status", "alert", "statusmessage", "servicealert"])),     // the backup files carry the status as a bare number (0, 1, 2): not text to show
     url: find(["url", "website", "link"]),
     hours: hourKey ? props[hourKey] : null,
-    accessFeatures, typeList: typeParts,
+    typeList: typeParts,
     access: Object.entries(props).some(([k, v]) => /access|universal/.test(norm(k)) && !negative(v))
-      || /accessible|universal/i.test(Object.entries(props).filter(([k]) => /type/i.test(k)).map(([, v]) => v).join(" ")),
-    extras: Object.entries(props).filter(([k, v]) => !used.has(norm(k)) && !norm(k).includes("hour")
-        && norm(k) !== "type" && !accessHidden.has(k))      // no Type row (each type is a pill) and no accessibility row (each feature is a pill)
-      .map(([k, v]) => [k.replace(/_/g, " ").replace(/\b\w/g, m => m.toUpperCase()), v])
+      || /accessible|universal/i.test(Object.entries(props).filter(([k]) => /type/i.test(k)).map(([, v]) => v).join(" "))
   };
+  // The detail page's fields (accessibility pills, type pills, extra rows) are only worked out the first time a place is opened, then kept
+  let detail = null;
+  const build = () => detail || (detail = (() => {
+    const accessEntries = Object.entries(props).filter(([k, v]) => /access|universal/.test(norm(k)) && v != null && !negative(String(v)));
+    const accessHidden = new Set(accessEntries.filter(([, v]) => accessParts(v) !== null).map(([k]) => k));
+    return {
+      accessFeatures: [...new Set(accessEntries.flatMap(([, v]) => accessParts(v) || []))],
+      // every different type becomes a pill, except the ones that already have one (bottle filling station, drinking fountain) or just repeat the Washroom heading
+      types: [...new Set(typeParts.filter(t => t && !/^none$/i.test(t) && !/bottle|refill|fill(er|ing)|drinking fountain|water fountain|bubbler|^washroom building$/i.test(t) && !(isDog && /\b(dog|pet)\b/i.test(t))))],
+      extras: Object.entries(props).filter(([k, v]) => !used.has(norm(k)) && !norm(k).includes("hour")
+          && norm(k) !== "type" && !accessHidden.has(k))      // no Type row (each type is a pill) and no accessibility row (each feature is a pill)
+        .map(([k, v]) => [k.replace(/_/g, " ").replace(/\b\w/g, m => m.toUpperCase()), v])
+    };
+  })());
+  for (const k of ["accessFeatures", "types", "extras"]) Object.defineProperty(item, k, {get: () => build()[k], enumerable: true});
+  return item;
 }
 
 
@@ -1095,6 +1104,23 @@ $("listView").addEventListener("click", e => {
 });
 // the "toggle" event of the debug section doesn't bubble, so listen for it on the way down (capture), also once
 $("listView").addEventListener("toggle", e => { if (e.target.id === "dbg" && e.target.open) fillDebug(); }, true);
+// The text a search is matched against, built once per place and kept
+const searchText = f => f._s || (f._s = fold(`${f.name} ${f.address || ""} ${f.details || ""} ${f.kind === "water" ? "drinking water" : "washroom"}${f.access ? " accessible" : ""}${f.bottle ? " bottle refill" : ""}${f.dog ? " dog bowl" : ""}${f.fountain ? " drinking fountain" : ""}`));
+// Build it for every place in the background once the first screen is drawn, a slice at a time while the phone is idle,
+// so the first keystroke has nothing left to build. (Safari without requestIdleCallback falls back to short timed slices.)
+let _warmFor = null;
+const whenIdle = fn => window.requestIdleCallback ? requestIdleCallback(fn, {timeout: 3000}) : setTimeout(() => fn({timeRemaining: () => 8}), 150);
+function warmSearch() {
+  if (!S.items.length || _warmFor === S.items) return;
+  const items = _warmFor = S.items;
+  let i = 0;
+  const step = d => {
+    if (_warmFor !== items) return;                     // the places were replaced: the new list schedules its own pass
+    do { const f = items[i++]; searchText(f); f._tf || (f._tf = (f.typeList || []).map(fold)); } while (i < items.length && d.timeRemaining() > 2);
+    if (i < items.length) whenIdle(step);
+  };
+  whenIdle(step);
+}
 function render() {
   const lv = $("listView"), dv = $("detailView");
   $("srow").style.display = S.sel ? "none" : "";          // no search bar or location button while a place is open
@@ -1127,11 +1153,12 @@ function render() {
   const sig = [S.filter, S.typ, S.openOnly, S.yearRound, S.q, S.limit, S.distVer, S.items.length, STATE_VER, sourceNote].join("|");
   if (sig === _listSig && lv.firstChild) return;
   _listSig = sig;
+  setTimeout(warmSearch, 0);                              // after this draw: pre-build the search text while idle
   const q = fold(S.q);
   const all = [];
   for (const f of S.byDist) {
     if (!inCategory(f) || !inType(f) || (S.openOnly && openState(f) !== true) || (S.yearRound && seasonClosed(f))) continue;
-    if (q && !((f._s || (f._s = fold(`${f.name} ${f.address || ""} ${f.details || ""} ${f.kind === "water" ? "drinking water" : "washroom"}${f.access ? " accessible" : ""}${f.bottle ? " bottle refill" : ""}${f.dog ? " dog bowl" : ""}${f.fountain ? " drinking fountain" : ""}`))) + statusWords(f)).includes(q)) continue;
+    if (q && !(searchText(f) + statusWords(f)).includes(q)) continue;
     all.push([f, f.d]);
   }
   const total = all.length, list = all.slice(0, S.limit || PAGE);
@@ -1209,7 +1236,7 @@ $("chips").innerHTML = `<div class="dd">
   <div class="dd-menu" id="catMenu" role="listbox" hidden>${FILTERS.map(([k, l]) => `<button class="dd-opt${k === S.filter ? " sel" : ""}" role="option" data-k="${k}">${l}</button>`).join("")}</div>
 </div>
 <div class="dd">
-  <button class="chip dd-btn" id="typBtn" aria-haspopup="listbox" aria-expanded="false"><span>Filter</span>${CHEVRON}</button>
+  <button class="chip dd-btn" id="typBtn" aria-haspopup="listbox" aria-expanded="false"><span>Type</span>${CHEVRON}</button>
   <div class="dd-menu" id="typMenu" role="listbox" hidden></div>
 </div>
 <button class="chip toggle" id="openChip" aria-pressed="false">Open</button>
@@ -1217,14 +1244,20 @@ $("chips").innerHTML = `<div class="dd">
 function setMenu(open, which = "cat") {                // only one menu open at a time; setMenu(false) closes both
   for (const m of ["cat", "typ"]) { const o = open && m === which; $(m + "Menu").hidden = !o; $(m + "Btn").setAttribute("aria-expanded", o); }
   $("top").classList.toggle("open", open);            // lift the menu above the bottom sheet while it is open
+  if (open) _menuScroll = $("chips").scrollLeft;
   if (open) {                                          // the menu is fixed (so the scrolling chip row can't clip it): put it just under its chip
     const r = $(which + "Btn").getBoundingClientRect(), m = $(which + "Menu");
     m.style.top = (r.bottom + 6) + "px";
     m.style.left = Math.max(12, Math.min(r.left, innerWidth - m.offsetWidth - 12)) + "px";
   }
 }
-$("chips").addEventListener("scroll", () => setMenu(false), {passive: true});      // scrolling the chips closes an open menu
-addEventListener("resize", () => setMenu(false));
+let _menuScroll = 0, _menuW = innerWidth;
+$("chips").addEventListener("scroll", () => {          // scrolling the chips closes an open menu; a tiny nudge from a tap does not
+  const x = $("chips").scrollLeft;
+  if (Math.abs(x - _menuScroll) > 6) setMenu(false);
+}, {passive: true});
+addEventListener("resize", () => { if (innerWidth !== _menuW) { _menuW = innerWidth; setMenu(false); } });      // the address bar growing or shrinking is not a reason to close it
+$("top").append($("catMenu"), $("typMenu"));          // the menus sit in #top, outside the scrolling chip row, so nothing can clip them
 $("catBtn").onclick = e => { e.stopPropagation(); setMenu($("catMenu").hidden, "cat"); };
 $("typBtn").onclick = e => { e.stopPropagation(); setMenu($("typMenu").hidden, "typ"); };
 $("typMenu").onclick = e => { const o = e.target.closest(".dd-opt"); const l = o && (TYPE_OPTS[S.filter] || [])[+o.dataset.i]; if (l) setType(l); };
@@ -1248,7 +1281,7 @@ function setOpenOnly(on) {
   applyFilter(); if (!S.sel) render();
 }
 $("catMenu").onclick = e => { const o = e.target.closest(".dd-opt"); if (o) setCategory(o.dataset.k); };
-document.addEventListener("click", e => { if (!e.target.closest(".dd")) setMenu(false); });
+document.addEventListener("click", e => { if (!e.target.closest(".dd, .dd-menu")) setMenu(false); });
 $("openChip").onclick = () => setOpenOnly(!S.openOnly);
 function setYearRound(on) {                          // hides places that are closed for the season; separate from Open and combines with it
   S.yearRound = on;
@@ -1352,7 +1385,7 @@ function startWatch() {
     const moved = setPosition(p.coords.latitude, p.coords.longitude);
     if (map) setMe(p.coords.latitude, p.coords.longitude);
     if (moved) renderSoon();
-  }, err => { if (err && err.code === 1) { stopWatch(); $("loc").classList.remove("on"); } }, {enableHighAccuracy: true, maximumAge: 10000, timeout: 20000});
+  }, err => { if (err && err.code === 1) { stopWatch(); $("loc").classList.remove("on"); } }, {enableHighAccuracy: true, maximumAge: 25000, timeout: 20000});
 }
 function stopWatch() { if (watchId != null) { navigator.geolocation.clearWatch(watchId); watchId = null; } }
 document.addEventListener("visibilitychange", () => { if (document.hidden) stopWatch(); else if ($("loc").classList.contains("on")) startWatch(); });
@@ -1432,7 +1465,7 @@ $("handle").addEventListener("pointerup", () => {
 
 // Coming back to the Home Screen app: iOS may have suspended the page and dropped the map's graphics, so size the map again and send the dots afresh
 // (no fade-in), put their opacity back, and redraw the list in case places opened or closed while away
-let _resumeTimer = 0;
+let _resumeTimer = 0, _gpuLost = false;       // _gpuLost: the browser took the map's graphics away at some point (even if it has given them back)
 function onResume() {
   clearTimeout(_resumeTimer);                                          // several events can arrive together: act once
   _resumeTimer = setTimeout(() => {
@@ -1440,11 +1473,18 @@ function onResume() {
       try {
         map.resize();
         if (mapReady) {
-          if (!map.getSource("dots")) addDotLayers();                  // the style lost its layers
-          const p = dotPaint();
-          for (const k of ["circle-opacity", "circle-stroke-opacity"]) { map.setPaintProperty("dots", k + "-transition", {duration: 0}); map.setPaintProperty("dots", k, p[k]); }
+          // Only if the graphics were really lost while away do the dots need a full rebuild; otherwise the partial update
+          // below touches just the dots whose open/closed/alert state changed.
+          let lost = _gpuLost;
+          try { const gl = map.getCanvas().getContext("webgl2") || map.getCanvas().getContext("webgl"); if (!gl || gl.isContextLost()) lost = true; } catch (e) { lost = true; }
+          if (!map.getSource("dots") || !map.getLayer("dots")) { addDotLayers(); lost = true; }     // the style lost its layers
+          if (lost) {
+            _gpuLost = false; _pinItems = null;                          // forces the full redraw (no fade-in), with the opacity put back
+            const p = dotPaint();
+            for (const k of ["circle-opacity", "circle-stroke-opacity"]) { map.setPaintProperty("dots", k + "-transition", {duration: 0}); map.setPaintProperty("dots", k, p[k]); }
+          }
           if (stateSig() !== _pinSig) STATE_VER++;                     // places opened or closed while away
-          _pinItems = null; setPins(true); applyFilter(); if (S.sel) highlight(S.sel);
+          setPins(true); applyFilter(); if (S.sel) highlight(S.sel);
         }
         map.triggerRepaint();
       } catch (e) { /* the map will recover on the next move */ }
