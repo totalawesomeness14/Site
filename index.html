@@ -54,7 +54,7 @@ input,textarea,#dbgout{-webkit-user-select:text;user-select:text}      /* typing
 html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font:16px/1.35 -apple-system,system-ui,Segoe UI,Roboto,sans-serif;color:var(--fg);background:var(--bg)}
 #map{position:fixed;inset:0}
 #top{position:fixed;top:0;left:0;right:0;z-index:1000;padding:calc(env(safe-area-inset-top) + 8px) 0 0}
-#chips,#chips2{display:flex;gap:8px;padding:0 12px 4px;align-items:flex-start}
+#chips,#chips2{display:flex;flex-wrap:wrap;gap:8px;padding:0 12px 4px;align-items:flex-start}
 #chips::-webkit-scrollbar,#chips2::-webkit-scrollbar{display:none}
 .chip{flex:none;min-height:44px;padding:0 16px;border:0;border-radius:22px;background:var(--chip);color:var(--fg);font-size:15px;font-weight:600;font-family:inherit;box-shadow:0 1px 4px rgba(0,0,0,.25)}
 .chip{background:rgba(255,255,255,.55);background:color-mix(in srgb,var(--chip) 50%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
@@ -65,10 +65,8 @@ html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font:16p
 #loc{display:grid;place-items:center;padding:0;flex:none;width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.55);background:color-mix(in srgb,var(--chip) 50%,transparent);color:var(--muted);font-size:22px;box-shadow:0 1px 4px rgba(0,0,0,.25)}
 .maplibregl-ctrl-attrib{font-size:10px}
 #sheet{position:fixed;left:0;right:0;bottom:0;z-index:1001;height:var(--h,45vh);height:var(--h,45dvh);background:var(--bg);background:color-mix(in srgb,var(--bg) 75%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-radius:18px 18px 0 0;box-shadow:0 -2px 12px rgba(0,0,0,.25);display:flex;flex-direction:column;transition:height .25s ease}
-#area{position:absolute;left:50%;bottom:calc(100% + 12px);transform:translateX(-50%);min-height:44px;padding:0 18px;border:0;border-radius:22px;background:var(--chip);background:color-mix(in srgb,var(--chip) 85%,transparent);color:var(--accent);font-size:15px;font-weight:600;line-height:1;font-family:inherit;-webkit-appearance:none;appearance:none;white-space:nowrap;box-shadow:0 1px 6px rgba(0,0,0,.35)}
+#area{position:absolute;left:50%;bottom:calc(100% + 12px);transform:translateX(-50%);min-height:44px;padding:0 18px;border:0;border-radius:22px;background:var(--chip);background:color-mix(in srgb,var(--chip) 85%,transparent);color:var(--fg);font-size:15px;font-weight:600;line-height:1;font-family:inherit;-webkit-appearance:none;appearance:none;white-space:nowrap;box-shadow:0 1px 6px rgba(0,0,0,.35)}
 #area[hidden]{display:none}
-@media (prefers-color-scheme:dark){#area{color:#f3f4f6}}
-@media (prefers-color-scheme:dark){#area{background:rgba(58,58,60,.94);color:#fff;box-shadow:0 1px 6px rgba(0,0,0,.5)}}      /* dark mode: dark grey, light enough to read on the dark map without an outline */
 #locToast{display:none;position:absolute;left:12px;bottom:calc(100% + 12px);max-width:calc(100vw - 24px);padding:9px 14px;border-radius:12px;background:var(--chip);background:color-mix(in srgb,var(--chip) 85%,transparent);box-shadow:0 1px 6px rgba(0,0,0,.35);font-size:14px}
 #sheet:has(#area:not([hidden])) #locToast{bottom:calc(100% + 64px)}      /* stays above the Search this area button when that is showing */
 #sheet.drag{transition:none}
@@ -168,7 +166,7 @@ function tfetch(url, opts) {
     .catch(e => { throw (e && e.name === "AbortError") ? new Error("timed out") : e; })
     .finally(() => clearTimeout(t));
 }
-const S = {byDist: [], shown: [], openOnly: false, feedRows: [], unmatched: [], items: [], filter: "washroom", typ: "", q: "", pos: null, sel: null, snap: 0};
+const S = {byDist: [], shown: [], openOnly: false, feedRows: [], unmatched: [], items: [], filter: "washroom", typ: "", yearRound: false, q: "", pos: null, sel: null, snap: 0};
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 // The City sometimes puts a link inside its comment text ("see <a href=...>the notice</a>"). Show that as a real link and everything else as plain text:
@@ -916,6 +914,12 @@ const openPill = f => {
   if (s === false) return shut;
   return L && L.status === 1 ? '<span class="pill green">Open</span>' : "";      // no usable hours: only the City's word
 };
+// true when the status tag reads "Closed for the season" (the same rule the tag itself follows)
+function seasonClosed(f) {
+  const L = f.live;
+  if (L && liveClosed(L)) return liveSeasonal(L);
+  return openState(f) === false && offSeason(f);
+}
 // true when every season range in the posted hours is out of season today (e.g. "April to October" in November)
 function offSeason(f) {
   const segs = (f.hours || "").toLowerCase().split(/[;\n|]|\s\/\s/).filter(x => x.trim());
@@ -986,14 +990,14 @@ function setType(l) {                                          // tapping the ch
   S.typ = S.typ === l ? "" : l; syncTypeMenu();
   setMenu(false); applyFilter(); if (!S.sel) render();
 }
-const visible = () => S.items.filter(f => inCategory(f) && inType(f) && (!S.openOnly || openState(f) === true));
+const visible = () => S.items.filter(f => inCategory(f) && inType(f) && (!S.openOnly || openState(f) === true) && (!S.yearRound || !seasonClosed(f)));
 
 /* ---------- Rendering ---------- */
 // All places are sent to the map once. Filters only hide/show them on the GPU, so tapping a filter rebuilds nothing.
 let _pinSig = "";
 const stateSig = () => S.items.map(f => { const st = openState(f); return st === true ? "1" : st === false ? "0" : "2"; }).join("");   // what each pin currently looks like
 let _pinItems = null, _pinFlags = [];                      // the places and open/closed/alert flags the map points were last built from
-const pinFlags = f => { const st = openState(f); return [st === false ? 1 : 0, isAlert(f) ? 1 : 0, st === true ? 1 : 0]; };
+const pinFlags = f => { const st = openState(f); return [st === false ? 1 : 0, isAlert(f) ? 1 : 0, st === true ? 1 : 0, seasonClosed(f) ? 1 : 0]; };
 function setPins(quiet) {
   if (!mapReady) return;                                   // the map calls this again as soon as it has loaded
   _pinSig = stateSig();
@@ -1003,9 +1007,9 @@ function setPins(quiet) {
     const update = [];
     S.items.forEach((f, i) => {
       const n = pinFlags(f), o = _pinFlags[i];
-      if (n[0] !== o[0] || n[1] !== o[1] || n[2] !== o[2]) {
+      if (n[0] !== o[0] || n[1] !== o[1] || n[2] !== o[2] || n[3] !== o[3]) {
         _pinFlags[i] = n;
-        update.push({id: i, addOrUpdateProperties: [{key: "closed", value: n[0]}, {key: "alert", value: n[1]}, {key: "open", value: n[2]}]});
+        update.push({id: i, addOrUpdateProperties: [{key: "closed", value: n[0]}, {key: "alert", value: n[1]}, {key: "open", value: n[2]}, {key: "seasonal", value: n[3]}]});
       }
     });
     if (!update.length) return;
@@ -1014,7 +1018,7 @@ function setPins(quiet) {
   _pinItems = S.items; _pinFlags = S.items.map(pinFlags);
   const data = {type: "FeatureCollection", features: S.items.map((f, i) => {
     const st = openState(f);
-    return {type: "Feature", id: i, geometry: {type: "Point", coordinates: [f.lon, f.lat]}, properties: {i, kind: f.kind, closed: st === false ? 1 : 0, alert: isAlert(f) ? 1 : 0, open: st === true ? 1 : 0, bottle: f.bottle ? 1 : 0, dog: f.dog ? 1 : 0, ty: "|" + ALL_TYPE_OPTS.reduce((a, o, i) => hasType(f, o) ? a.concat(i) : a, []).join("|") + "|", access: f.access ? 1 : 0}};
+    return {type: "Feature", id: i, geometry: {type: "Point", coordinates: [f.lon, f.lat]}, properties: {i, kind: f.kind, closed: st === false ? 1 : 0, alert: isAlert(f) ? 1 : 0, open: st === true ? 1 : 0, seasonal: seasonClosed(f) ? 1 : 0, bottle: f.bottle ? 1 : 0, dog: f.dog ? 1 : 0, ty: "|" + ALL_TYPE_OPTS.reduce((a, o, i) => hasType(f, o) ? a.concat(i) : a, []).join("|") + "|", access: f.access ? 1 : 0}};
   })};
   if (!quiet) {                                            // start invisible…
     for (const k of ["circle-opacity", "circle-stroke-opacity"]) { map.setPaintProperty("dots", k + "-transition", {duration: 0}); map.setPaintProperty("dots", k, 0); }
@@ -1031,6 +1035,7 @@ function applyFilter() {
   c.push(["==", ["get", "kind"], S.filter]);
   if (S.typ) { const i = ALL_TYPE_OPTS.indexOf(S.typ); if (i >= 0) c.push(["in", "|" + i + "|", ["get", "ty"]]); }
   if (S.openOnly) c.push(["==", ["get", "open"], 1]);
+  if (S.yearRound) c.push(["!=", ["get", "seasonal"], 1]);
   map.setFilter("dots", c.length ? ["all", ...c] : null);
 }
 
@@ -1116,15 +1121,15 @@ function render() {
   highlight(null);
   dv.hidden = true; dv.innerHTML = ""; lv.hidden = false;
   // coming back from a place with nothing changed: keep the list exactly as it was
-  const lk = [S.filter, S.typ, S.openOnly, S.q].join("|");
+  const lk = [S.filter, S.typ, S.openOnly, S.yearRound, S.q].join("|");
   if (lk !== _limitKey) { _limitKey = lk; S.limit = PAGE; }        // a new search or filter starts again from the first page
-  const sig = [S.filter, S.typ, S.openOnly, S.q, S.limit, S.distVer, S.items.length, STATE_VER, sourceNote].join("|");
+  const sig = [S.filter, S.typ, S.openOnly, S.yearRound, S.q, S.limit, S.distVer, S.items.length, STATE_VER, sourceNote].join("|");
   if (sig === _listSig && lv.firstChild) return;
   _listSig = sig;
   const q = fold(S.q);
   const all = [];
   for (const f of S.byDist) {
-    if (!inCategory(f) || !inType(f) || (S.openOnly && openState(f) !== true)) continue;
+    if (!inCategory(f) || !inType(f) || (S.openOnly && openState(f) !== true) || (S.yearRound && seasonClosed(f))) continue;
     if (q && !((f._s || (f._s = fold(`${f.name} ${f.address || ""} ${f.details || ""} ${f.kind === "water" ? "drinking water" : "washroom"}${f.access ? " accessible" : ""}${f.bottle ? " bottle refill" : ""}${f.dog ? " dog bowl" : ""}${f.fountain ? " drinking fountain" : ""}`))) + statusWords(f)).includes(q)) continue;
     all.push([f, f.d]);
   }
@@ -1136,7 +1141,7 @@ function render() {
       <div class="tx"><div class="nm">${esc(f.name)}</div><div class="sub">${esc(f.address || kindLabel(f))}</div>${openPill(f)}${(u => u ? ` <span class="until">${esc(u)}</span>` : "")(untilText(f))} ${pill(f.status)}${f.bottle ? ' <span class="pill blue">Bottle refill</span>' : ""}${!f.dog && f.fountain ? ' <span class="pill pink">Fountain</span>' : ""}${f.access ? ' <span class="pill purple">Accessible</span>' : ""}${updated(f) ? `<div class="sub" style="font-size:12px">Changed ${esc(updated(f))}</div>` : ""}</div>
       <div class="dist">${S.pos ? fmt(d) : ""}</div></button>`).join("") + (total > list.length ? `<button id="more" class="more" type="button">Load more results<span> · ${total - list.length} left</span></button>` : "") + `<div class="foot">${esc(sourceNote)} Map: OpenFreeMap © OpenMapTiles, data © OpenStreetMap contributors.
       <details id="dbg"><summary>Debug info</summary><div id="dbgbody"></div></details></div>`
-    : S.items.length ? `<div class="empty"><b>No results found</b>${S.q ? `<br>Nothing matches “${esc(S.q.trim())}”${S.typ || S.openOnly ? " with these filters" : ""}.` : S.typ || S.openOnly ? "<br>Nothing matches these filters." : ""}<br><button id="reset" class="more" type="button">${S.q || S.typ || S.openOnly ? "Clear search and filters" : "Reload"}</button></div>`
+    : S.items.length ? `<div class="empty"><b>No results found</b>${S.q ? `<br>Nothing matches “${esc(S.q.trim())}”${S.typ || S.openOnly || S.yearRound ? " with these filters" : ""}.` : S.typ || S.openOnly || S.yearRound ? "<br>Nothing matches these filters." : ""}<br><button id="reset" class="more" type="button">${S.q || S.typ || S.openOnly || S.yearRound ? "Clear search and filters" : "Reload"}</button></div>`
     : `<div class="empty">Loading…</div>`;
   _rowList = list;                                          // the rows are looked up here when one is tapped
 }
@@ -1206,7 +1211,8 @@ $("chips").innerHTML = `<div class="dd">
   <button class="chip dd-btn" id="typBtn" aria-haspopup="listbox" aria-expanded="false"><span>Filter</span>${CHEVRON}</button>
   <div class="dd-menu" id="typMenu" role="listbox" hidden></div>
 </div>
-<button class="chip toggle" id="openChip" aria-pressed="false">Open</button>`;
+<button class="chip toggle" id="openChip" aria-pressed="false">Open</button>
+<button class="chip toggle" id="yrChip" aria-pressed="false">Year-round</button>`;
 function setMenu(open, which = "cat") {                // only one menu open at a time; setMenu(false) closes both
   for (const m of ["cat", "typ"]) { const o = open && m === which; $(m + "Menu").hidden = !o; $(m + "Btn").setAttribute("aria-expanded", o); }
   $("top").classList.toggle("open", open);            // lift the menu above the bottom sheet while it is open
@@ -1225,7 +1231,7 @@ function setCategory(k) {
 }
 function resetFilters() {                  // from "No results found": back to everything
   S.q = ""; $("search").value = ""; $("clear").hidden = true;
-  S.typ = ""; syncTypeMenu(); setOpenOnly(false);        // the category stays; the Filter choice and Open are cleared
+  S.typ = ""; syncTypeMenu(); setOpenOnly(false); setYearRound(false);        // the category stays; the Filter choice, Open and Year-round are cleared
   $("body").scrollTop = 0;
 }
 function setOpenOnly(on) {
@@ -1236,6 +1242,12 @@ function setOpenOnly(on) {
 $("catMenu").onclick = e => { const o = e.target.closest(".dd-opt"); if (o) setCategory(o.dataset.k); };
 document.addEventListener("click", e => { if (!e.target.closest(".dd")) setMenu(false); });
 $("openChip").onclick = () => setOpenOnly(!S.openOnly);
+function setYearRound(on) {                          // hides places that are closed for the season; separate from Open and combines with it
+  S.yearRound = on;
+  const b = $("yrChip"); b.classList.toggle("on", on); b.setAttribute("aria-pressed", on);
+  applyFilter(); if (!S.sel) render();
+}
+$("yrChip").onclick = () => setYearRound(!S.yearRound);
 $("search").oninput = e => { S.q = e.target.value; S.sel = null; $("clear").hidden = !e.target.value; render(); };
 const keepKeyboard = e => e.preventDefault();            // tapping × must not close the keyboard
 $("clear").addEventListener("pointerdown", keepKeyboard);
