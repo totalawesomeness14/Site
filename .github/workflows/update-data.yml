@@ -44,8 +44,16 @@ jobs:
               if g:
                   item["geometry"] = g
               feats.append(item)
-          if not feats:
-              sys.exit("no features in the downloaded file")
+          # a broken or cut-short download must not replace good data: it needs a sensible number of places,
+          # and no fewer than 80% of what the saved file has (places rarely vanish in bulk)
+          MIN_ROWS, MIN_KEEP = 20, 0.8
+          prev = 0
+          try:
+              prev = len(json.load(open("data/" + sys.argv[1] + ".geojson"))["features"])
+          except Exception:
+              pass
+          if len(feats) < MIN_ROWS or (prev and len(feats) < prev * MIN_KEEP):
+              sys.exit("only " + str(len(feats)) + " places (the saved file has " + str(prev) + "), ignoring this download")
           json.dump({"features": feats}, open("data/" + sys.argv[1] + ".geojson", "w"), separators=(",", ":"))
           newest = max((f["properties"].get("PostedDate") or "") for f in feats)
           located = sum(1 for f in feats if "geometry" in f)
