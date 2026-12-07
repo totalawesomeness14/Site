@@ -261,7 +261,7 @@ else {
   lib.addEventListener("error", () => toast("The map couldn’t load (no connection?). The list still works.", 8000));
 }
 
-const DOT_Z0 = 11, DOT_Z1 = 14, DOT_R_FAR = 6.5;      // the dots grow smoothly from the small size at zoom 11 to full size at zoom 14, to reduce overlap over the city
+const DOT_Z0 = 10, DOT_Z1 = 12, DOT_R_FAR = 6.5;      // full size from zoom 12 in; zooming out further, the dots shrink smoothly to the small size at zoom 10, to reduce overlap over the city
 // colour/size rules for the dots (data-driven: each dot knows its kind and whether it is closed)
 const dotPaint = () => {
   const c = palette();
