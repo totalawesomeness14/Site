@@ -81,9 +81,152 @@ jobs:
           }
 
           FAILED=0
-          grab washroom Status washroom-facilities || { echo "::error::washroom data could not be updated"; FAILED=1; }
+          grab washroom Status washroom-facilities && cp data/washroom.geojson data/washroom-base.geojson || { echo "::error::washroom data could not be updated"; FAILED=1; }
           grab water Status parks-drinking-fountains || { echo "::error::drinking water data could not be updated"; FAILED=1; }
 
+          # Live washroom updates: the City's own file of same-day closures and alerts. It is laid on top of the Open Data washroom file
+          # (kept untouched in data/washroom-base.geojson) afresh every run, so a closure that is lifted disappears again by itself.
+          # If it can't be downloaded or isn't valid JSON, the last saved copy (data/washroom-live.json) is used instead.
+          LIVE="https://www.toronto.ca/data/parks/live/washroom_allupdates.json"
+          [ -f data/washroom-base.geojson ] || { [ -f data/washroom.geojson ] && cp data/washroom.geojson data/washroom-base.geojson; }
+          if get "$LIVE" -o live.json && python3 -c "import json; json.load(open('live.json'))" 2>/dev/null; then
+            cp live.json data/washroom-live.json
+            echo "  saved the live washroom updates"
+          else
+            echo "::warning::could not download the live washroom updates, using the last saved copy if there is one"
+          fi
+          if [ -f data/washroom-live.json ] && [ -f data/washroom-base.geojson ]; then
+            python3 - data/washroom-live.json <<'PY' || echo "::warning::the live washroom updates could not be applied, the Open Data statuses are used as they are"
+          import json, math, re, shutil, sys
+
+          def norm(s):
+              return re.sub(r"[^a-z0-9]", "", str(s).lower())
+
+          def records(d):
+              if isinstance(d, list):
+                  return d
+              if isinstance(d, dict):
+                  for k in ("features", "updates", "data", "results", "items", "washrooms", "locations"):
+                      if isinstance(d.get(k), list):
+                          return d[k]
+                  for v in d.values():
+                      if isinstance(v, list) and v and isinstance(v[0], dict):
+                          return v
+                  vals = list(d.values())
+                  if vals and all(isinstance(v, dict) for v in vals):
+                      return [dict(v, _key=k) for k, v in d.items()]
+              return []
+
+          def flat(rec):
+              out = {}
+              if isinstance(rec.get("properties"), dict):
+                  out.update(rec["properties"])
+              out.update({k: v for k, v in rec.items() if k not in ("properties", "geometry")})
+              return {norm(k): v for k, v in out.items() if v not in (None, "", "None")}, rec.get("geometry")
+
+          def pick(p, keys):
+              for k in keys:
+                  if k in p:
+                      return p[k]
+              return None
+
+          def point(p, geom):
+              c = (geom or {}).get("coordinates") if isinstance(geom, dict) else None
+              while isinstance(c, list) and c and isinstance(c[0], list):
+                  c = c[0]
+              if isinstance(c, list) and len(c) >= 2 and all(isinstance(v, (int, float)) for v in c[:2]):
+                  return c[1], c[0]
+              la, lo = pick(p, ("lat", "latitude", "y")), pick(p, ("lon", "lng", "long", "longitude", "x"))
+              try:
+                  return float(la), float(lo)
+              except (TypeError, ValueError):
+                  return None
+
+          def metres(a, b):
+              r = math.pi / 180
+              h = math.sin((a[0] - b[0]) * r / 2) ** 2 + math.cos(a[0] * r) * math.cos(b[0] * r) * math.sin((a[1] - b[1]) * r / 2) ** 2
+              return 12742000 * math.asin(math.sqrt(h))
+
+          def status_of(v):                      # the page reads Status as a number: 0 closed, 1 open, 2 service alert
+              t = str(v).strip().lower()
+              if re.fullmatch(r"[0-2](\.0)?", t):
+                  return t[0]
+              if t in ("open", "opened"):
+                  return "1"
+              if t in ("closed", "close"):
+                  return "0"
+              if "alert" in t:
+                  return "2"
+              return None
+
+          ID_KEYS = ("assetid", "assetidentifier", "washroomid", "facilityid", "locationid", "id", "_key")
+          NAME_KEYS = ("assetname", "alternativename", "locationname", "name")
+          FIELDS = {"Status": ("status", "statuscode"), "Reason": ("reason", "statusreason"),
+                    "Comments": ("comments", "comment", "statusmessage", "message", "servicealert", "alert", "note"),
+                    "PostedDate": ("posteddate", "posted", "lastupdated", "updated", "updatedat")}
+
+          base = json.load(open("data/washroom-base.geojson"))
+          feats = base["features"]
+          live = json.load(open(sys.argv[1]))
+          recs = [r for r in records(live) if isinstance(r, dict)]
+
+          by_id, by_name = {}, {}
+          for i, f in enumerate(feats):
+              p = {norm(k): v for k, v in (f.get("properties") or {}).items()}
+              for k in ("assetid",):
+                  if k in p:
+                      by_id[norm(p[k])] = i
+              for k in ("assetname", "alternativename"):
+                  if k in p:
+                      by_name.setdefault(norm(p[k]), i)
+          pts = [(i, f["geometry"]["coordinates"]) for i, f in enumerate(feats) if f.get("geometry")]
+
+          how = {"id": 0, "name": 0, "location": 0}
+          unmatched, unusable, touched = 0, 0, set()
+          for r in recs:
+              p, g = flat(r)
+              i = None
+              rid = pick(p, ID_KEYS)
+              if rid is not None and norm(rid) in by_id:
+                  i, m = by_id[norm(rid)], "id"
+              if i is None:
+                  nm = pick(p, NAME_KEYS)
+                  if nm is not None and norm(nm) in by_name:
+                      i, m = by_name[norm(nm)], "name"
+              if i is None:
+                  pt = point(p, g)
+                  if pt:
+                      best = min(((metres(pt, (c[1], c[0])), j) for j, c in pts), default=None)
+                      if best and best[0] <= 20:
+                          i, m = best[1], "location"
+              if i is None:
+                  unmatched += 1
+                  continue
+              props = feats[i].setdefault("properties", {})
+              st = pick(p, FIELDS["Status"])
+              if st is not None and status_of(st) is None:
+                  unusable += 1                      # a status we can't read as 0/1/2: leave that place as Open Data has it
+                  continue
+              if st is not None and status_of(st) != str(props.get("Status")):
+                  for k in ("Reason", "Comments", "PostedDate"):      # a new status: the old reason, note and posted date no longer apply
+                      props.pop(k, None)
+              changed = False
+              for out, keys in FIELDS.items():
+                  v = pick(p, keys)
+                  if v is not None:
+                      props[out] = status_of(v) if out == "Status" else v
+                      changed = True
+              if changed:
+                  how[m] += 1
+                  touched.add(i)
+
+          print("  live file: %d records; matched %d (by id %d, by name %d, by location %d), %d not matched" %
+                (len(recs), len(touched), how["id"], how["name"], how["location"], unmatched) + (", %d with a status that could not be read" % unusable if unusable else ""))
+          if recs and not touched:
+              print("::warning::the live washroom file has records but none could be matched to a washroom; its fields are: " + ", ".join(sorted(flat(recs[0])[0].keys())[:25]))
+          json.dump({"features": feats}, open("data/washroom.geojson", "w"), separators=(",", ":"))
+          PY
+          fi
           ls -l data
           [ "$FAILED" = 0 ] || exit 1
       - name: Commit if changed
