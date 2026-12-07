@@ -84,12 +84,6 @@ jobs:
           grab washroom Status washroom-facilities || { echo "::error::washroom data could not be updated"; FAILED=1; }
           grab water Status parks-drinking-fountains || { echo "::error::drinking water data could not be updated"; FAILED=1; }
 
-          # a small file that changes on every run, so you can see the job is alive
-          {
-            echo "last run: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            echo "run: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-            [ "$FAILED" = 0 ] && echo "result: ok" || echo "result: FAILED, see the run"
-          } > data/last-run.txt
           ls -l data
           [ "$FAILED" = 0 ] || exit 1
       - name: Commit if changed
