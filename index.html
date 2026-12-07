@@ -33,7 +33,8 @@ html{-webkit-text-size-adjust:100%}
 #typMenu{max-width:calc(100vw - 24px)}#typMenu .dd-opt{white-space:normal;overflow-wrap:anywhere;padding-top:12px;padding-bottom:12px}
 .dd-opt{display:block;width:100%;min-height:48px;padding:0 14px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--fg);font-size:16px;font-family:inherit;text-align:left}
 .dd-opt:last-child{border-bottom:0}
-.dd-opt.sel{background:var(--accent);color:#fff}
+.dd-opt.sel{background:rgba(79,70,229,.85);background:color-mix(in srgb,var(--c-wc) 85%,transparent);color:#fff}      /* the chosen option wears the same colour as its chip */
+.dd-menu.water .dd-opt.sel{background:rgba(2,132,199,.85);background:color-mix(in srgb,var(--c-water) 85%,transparent)}
 #top.open{z-index:1002}
 .me{position:relative;width:26px;height:26px}
 .me .dot{position:absolute;inset:0;border-radius:50%;background:#007aff;border:3px solid #fff;box-shadow:0 0 0 2px #000,0 2px 8px rgba(0,0,0,.45)}
@@ -92,10 +93,7 @@ html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font:16p
 .dist{font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
 .hdr{display:flex;gap:14px;align-items:flex-start;margin:2px 0 10px}
 .hrs{flex:none;max-width:50%;margin-left:auto;text-align:right;font-size:14px}.hrs .hl{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
-.notice{margin:12px 0 2px;padding:10px 12px;border-radius:12px;border-left:4px solid var(--muted);background:#6b728018;font-size:15px}
-.notice.n-red{border-left-color:#dc2626;background:#dc262614}.notice.n-orange{border-left-color:#f59e0b;background:#f59e0b1c}
-.notice .nt{margin-bottom:2px;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
-.note{white-space:pre-line}.note a{color:var(--accent);text-decoration:underline;word-break:break-word}
+.cnote{margin-top:14px;font-size:15px;line-height:1.4}.cnote a{color:var(--accent);text-decoration:underline;word-break:break-word}
 .changed{margin-top:14px;padding-top:10px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
 .loc{flex:1;min-width:0}.loc .addr{font-size:15px}.loc .where{font-size:14px;color:var(--muted);margin-top:2px}
 .until{font-size:13px;color:var(--muted)}
@@ -222,16 +220,39 @@ let map = null, mapReady = false, me = null;
 // OpenFreeMap vector styles (free, no API key): Positron is the clean light one, Dark is the dark one. Swap the URL to try "liberty" (more detail) or "bright".
 const STYLE_LIGHT = "https://tiles.openfreemap.org/styles/positron", STYLE_DARK = "https://tiles.openfreemap.org/styles/dark";
 let styleDark = null, mapEventsBound = false;
+// remember where the map was left (the point at the middle of the screen, and the zoom)
+const VIEW_KEY = "wf-view";
+let viewRestored = false, viewTimer = 0;
+function readView() {
+  try {
+    const v = JSON.parse(localStorage.getItem(VIEW_KEY));
+    if (v && Math.abs(v.lat) <= 85 && Math.abs(v.lng) <= 180 && v.z >= 0 && v.z <= 22) return {c: [v.lng, v.lat], z: v.z};
+  } catch (e) {}
+  return null;
+}
+function saveView() {
+  if (!map) return;
+  try {
+    const r = map.getContainer().getBoundingClientRect(), c = map.unproject([r.width / 2, r.height / 2]);
+    localStorage.setItem(VIEW_KEY, JSON.stringify({lat: +c.lat.toFixed(6), lng: +c.lng.toFixed(6), z: +map.getZoom().toFixed(2)}));
+  } catch (e) {}
+}
+function saveViewSoon() { clearTimeout(viewTimer); viewTimer = setTimeout(saveView, 400); }
 function startMap() {
   try {
     styleDark = darkQuery.matches;
+    const saved = readView();
     map = new maplibregl.Map({
       container: "map",
       style: styleDark ? STYLE_DARK : STYLE_LIGHT,
-      center: [DEFAULT[1], DEFAULT[0]], zoom: 12, maxPitch: 0, dragRotate: false, attributionControl: false, renderWorldCopies: false
+      center: saved ? saved.c : [DEFAULT[1], DEFAULT[0]], zoom: saved ? saved.z : 12, maxPitch: 0, dragRotate: false, attributionControl: false, renderWorldCopies: false
     });
     map.addControl(new maplibregl.AttributionControl({compact: true}), "bottom-right");
     map.touchZoomRotate.disableRotation();
+    if (saved) viewRestored = true;       // the automatic location fix then leaves the remembered view alone
+    map.on("moveend", saveViewSoon);
+    addEventListener("pagehide", saveView);
+    document.addEventListener("visibilitychange", () => { if (document.hidden) saveView(); });
     map.on("style.load", onStyle);        // runs for the first style and again whenever dark mode swaps it
   } catch (e) { map = null; toast("The map couldn’t start (" + (e.message || e) + "). The list still works.", 8000); }
 }
@@ -946,6 +967,7 @@ function syncTypeMenu() {
   $("typMenu").innerHTML = (TYPE_OPTS[S.filter] || []).map((l, i) => `<button class="dd-opt${l === S.typ ? " sel" : ""}" role="option" data-i="${i}">${esc(l)}</button>`).join("");
   $("typBtn").classList.toggle("on", !!S.typ);
   $("typBtn").classList.toggle("water", S.filter === "water");
+  $("typMenu").classList.toggle("water", S.filter === "water");
 }
 function setType(l) {                                          // tapping the chosen option again turns the filter off
   S.typ = S.typ === l ? "" : l; syncTypeMenu();
@@ -1065,13 +1087,13 @@ function render() {
       <div class="sub">${icon(f)} ${kindLabel(f)}<span id="dAway">${away(f)}</span></div>
       <h2>${esc(f.name)}</h2>
       ${f.address || f.details || hoursBlock(f) ? `<div class="hdr">${f.address || f.details ? `<div class="loc">${f.address ? `<div class="addr">${esc(f.address)}</div>` : ""}${f.details ? `<div class="where">${esc(f.details)}</div>` : ""}</div>` : ""}${hoursBlock(f)}</div>` : ""}
-      ${openPill(f)} ${pill(f.status)} ${f.bottle ? '<span class="pill blue">Bottle refill</span>' : ""} ${f.dog ? '<span class="pill dogp">Dog bowl</span>' : f.fountain ? '<span class="pill pink">Fountain</span>' : ""} ${f.access ? '<span class="pill purple">Accessible</span>' : ""} ${f.accessFeatures.map(t => `<span class="pill purple">${esc(t)}</span>`).join(" ")} ${f.types.map(t => `<span class="pill grey">${esc(t)}</span>`).join(" ")}
-      ${statusNote(f) ? `<div class="notice ${f.live && liveClosed(f.live) ? "n-red" : isAlert(f) ? "n-orange" : ""}"><div class="nt">City update</div><div class="note">${richNote(statusNote(f))}</div></div>` : ""}
+      ${openPill(f)} ${pill(f.status)} ${f.bottle ? '<span class="pill blue">Bottle refill</span>' : ""} ${!f.dog && f.fountain ? '<span class="pill pink">Fountain</span>' : ""} ${f.accessFeatures.map(t => `<span class="pill purple">${esc(t)}</span>`).join(" ")} ${f.types.map(t => `<span class="pill grey">${esc(t)}</span>`).join(" ")}
       <div class="btns"><a class="btn" href="${directionsUrl(f)}" target="_blank" rel="noopener noreferrer">Directions</a>
       ${f.url && /^https?:/i.test(f.url) ? `<a class="btn alt" href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">Website</a>` : ""}</div>
       <dl>
         ${f.extras.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}
       </dl>
+      ${statusNote(f) ? `<div class="cnote">${richNote(statusNote(f))}</div>` : ""}
       ${updated(f) ? `<div class="changed">Status last changed · ${esc(updated(f))}</div>` : ""}</div>`;
     lv.hidden = true; dv.hidden = false;
     _detailVer = STATE_VER;
@@ -1098,7 +1120,7 @@ function render() {
   lv.innerHTML = list.length ? `<div class="count">${total > list.length ? "Showing " + list.length + " of " + plural(total) : plural(total)}</div>` + list.map(([f, d], i) => `
     <button class="row" data-i="${i}">
       <div class="ic ${kindClass(f)}${isAlert(f) ? " alert" : ""}">${icon(f)}</div>
-      <div class="tx"><div class="nm">${esc(f.name)}</div><div class="sub">${esc(f.address || kindLabel(f))}</div>${openPill(f)}${(u => u ? ` <span class="until">${esc(u)}</span>` : "")(untilText(f))} ${pill(f.status)}${f.bottle ? ' <span class="pill blue">Bottle refill</span>' : ""}${f.dog ? ' <span class="pill dogp">Dog bowl</span>' : f.fountain ? ' <span class="pill pink">Fountain</span>' : ""}${f.access ? ' <span class="pill purple">Accessible</span>' : ""}${updated(f) ? `<div class="sub" style="font-size:12px">Changed ${esc(updated(f))}</div>` : ""}</div>
+      <div class="tx"><div class="nm">${esc(f.name)}</div><div class="sub">${esc(f.address || kindLabel(f))}</div>${openPill(f)}${(u => u ? ` <span class="until">${esc(u)}</span>` : "")(untilText(f))} ${pill(f.status)}${f.bottle ? ' <span class="pill blue">Bottle refill</span>' : ""}${!f.dog && f.fountain ? ' <span class="pill pink">Fountain</span>' : ""}${f.access ? ' <span class="pill purple">Accessible</span>' : ""}${updated(f) ? `<div class="sub" style="font-size:12px">Changed ${esc(updated(f))}</div>` : ""}</div>
       <div class="dist">${S.pos ? fmt(d) : ""}</div></button>`).join("") + (total > list.length ? `<button id="more" class="more" type="button">Load more results<span> · ${total - list.length} left</span></button>` : "") + `<div class="foot">${esc(sourceNote)} Map: OpenFreeMap © OpenMapTiles, data © OpenStreetMap contributors.
       <details id="dbg"><summary>Debug info</summary><div id="dbgbody"></div></details></div>`
     : S.items.length ? `<div class="empty"><b>No results found</b>${S.q ? `<br>Nothing matches “${esc(S.q.trim())}”${S.typ || S.openOnly ? " with these filters" : ""}.` : S.typ || S.openOnly ? "<br>Nothing matches these filters." : ""}<br><button id="reset" class="more" type="button">${S.q || S.typ || S.openOnly ? "Clear search and filters" : "Reload"}</button></div>`
@@ -1170,6 +1192,7 @@ syncTypeMenu();
 function setCategory(k) {
   S.filter = k; S.typ = ""; syncTypeMenu();        // the Filter choices belong to the category
   $("catBtn").classList.add("on"); $("catBtn").classList.toggle("water", k === "water");      // the chip wears the colour of the chosen category
+  $("catMenu").classList.toggle("water", k === "water");
   $("catLabel").textContent = FILTERS.find(([x]) => x === k)[1];
   $("catMenu").querySelectorAll(".dd-opt").forEach(x => x.classList.toggle("sel", x.dataset.k === k));
   setMenu(false); applyFilter(); if (!S.sel) render();      // an open detail page stays; the list underneath is rebuilt when you go back
@@ -1270,10 +1293,23 @@ $("area").onclick = () => {
 new MutationObserver(syncAreaBtn).observe($("loc"), {attributes: true, attributeFilter: ["class"]});
 // distances and the nearest-first order are only recalculated when the position moves more than 50 m (or wasn't known yet)
 function setPosition(lat, lon) {
-  const prev = S.pos;
+  const prev = S.distPos;                          // where the distances were last worked out from, so slow walking still adds up
   S.pos = [lat, lon];
-  if (!prev || metresBetween(prev[0], prev[1], lat, lon) > 50) updateDistances();
+  if (!prev || metresBetween(prev[0], prev[1], lat, lon) > 25) { S.distPos = [lat, lon]; updateDistances(); return true; }
+  return false;
 }
+// once your location is on, keep following it: the blue dot moves and distances are recalculated after you have moved 25 m
+let watchId = null;
+function startWatch() {
+  if (watchId != null || !navigator.geolocation || document.hidden) return;
+  watchId = navigator.geolocation.watchPosition(p => {
+    const moved = setPosition(p.coords.latitude, p.coords.longitude);
+    if (map) setMe(p.coords.latitude, p.coords.longitude);
+    if (moved) renderSoon();
+  }, err => { if (err && err.code === 1) { stopWatch(); $("loc").classList.remove("on"); } }, {enableHighAccuracy: true, maximumAge: 10000, timeout: 20000});
+}
+function stopWatch() { if (watchId != null) { navigator.geolocation.clearWatch(watchId); watchId = null; } }
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopWatch(); else if ($("loc").classList.contains("on")) startWatch(); });
 function locate(fly, panOnly) {
   if (!navigator.geolocation) return locToast("Location isn’t available in this browser.", 4000);
   navigator.geolocation.getCurrentPosition(p => {
@@ -1282,8 +1318,8 @@ function locate(fly, panOnly) {
     if (map) {
       setMe(S.pos[0], S.pos[1]);
     }
-    if (fly || (!centered && Date.now() - lastListScroll > 2000)) flyAbove(S.pos[0], S.pos[1], fly && !panOnly ? 13 : (map ? map.getZoom() : 12), sheet.offsetHeight, fly ? .8 : 2.4);   // the first press of the location button, like the automatic fix, only moves there; later presses zoom in
-    centered = true; renderSoon();
+    if (fly || (!centered && !viewRestored && Date.now() - lastListScroll > 2000)) flyAbove(S.pos[0], S.pos[1], fly && !panOnly ? 13 : (map ? map.getZoom() : 12), sheet.offsetHeight, fly ? .8 : 2.4);   // the first press of the location button, like the automatic fix, only moves there; later presses zoom in
+    centered = true; renderSoon(); startWatch();
   }, err => { if (err && err.code === 1) $("loc").classList.remove("on"); locToast(err && err.code === 1 ? "Location permission denied." : "Couldn’t get your location.", 4000); }, {enableHighAccuracy: true, timeout: 10000});
 }
 // pressing Search this area or the location button starts the list again from the first 100 places
