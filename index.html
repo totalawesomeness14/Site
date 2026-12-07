@@ -67,7 +67,7 @@ html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font:16p
 #sheet{position:fixed;left:0;right:0;bottom:0;z-index:1001;height:var(--h,45vh);height:var(--h,45dvh);background:var(--bg);background:color-mix(in srgb,var(--bg) 75%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-radius:18px 18px 0 0;box-shadow:0 -2px 12px rgba(0,0,0,.25);display:flex;flex-direction:column;transition:height .25s ease}
 #area{position:absolute;left:50%;bottom:calc(100% + 12px);transform:translateX(-50%);min-height:44px;padding:0 18px;border:0;border-radius:22px;background:var(--chip);background:color-mix(in srgb,var(--chip) 85%,transparent);color:var(--fg);font-size:15px;font-weight:600;line-height:1;font-family:inherit;-webkit-appearance:none;appearance:none;white-space:nowrap;box-shadow:0 1px 6px rgba(0,0,0,.35)}
 #area[hidden]{display:none}
-#locToast{display:none;position:absolute;left:12px;bottom:calc(100% + 12px);max-width:calc(100vw - 24px);padding:9px 14px;border-radius:12px;background:var(--chip);background:color-mix(in srgb,var(--chip) 85%,transparent);box-shadow:0 1px 6px rgba(0,0,0,.35);font-size:14px}
+#locToast{display:none;position:absolute;left:12px;bottom:calc(100% + 12px);max-width:calc(100vw - 24px);padding:13px 18px;border-radius:14px;background:var(--chip);background:color-mix(in srgb,var(--chip) 85%,transparent);box-shadow:0 1px 6px rgba(0,0,0,.35);font-size:17px;line-height:1.3}
 #sheet:has(#area:not([hidden])) #locToast{bottom:calc(100% + 64px)}      /* stays above the Search this area button when that is showing */
 #sheet.drag{transition:none}
 #sheet.slow{transition:height .33s ease}
@@ -84,6 +84,8 @@ html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font:16p
 #body{flex:1;overflow-y:auto;overscroll-behavior:contain;padding-bottom:calc(env(safe-area-inset-bottom) + 12px)}
 .row{display:flex;gap:12px;align-items:center;width:100%;min-height:64px;padding:10px 14px;border:0;border-bottom:1px solid var(--line);background:none;color:inherit;font:inherit;text-align:left;content-visibility:auto;contain-intrinsic-size:auto 78px}
 .ic{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:20px}
+.glyph{width:24px;height:24px;display:block;pointer-events:none;-webkit-user-select:none;user-select:none}
+.mini{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;vertical-align:-3px;margin-right:2px}.mini .glyph{width:15px;height:15px}
 .wc{background:var(--wc)}.water{background:var(--water)}.ic.alert{background:#f59e0b}
 .tx{flex:1;min-width:0}
 .nm{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -100,9 +102,9 @@ html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font:16p
 .blue{background:#0284c726;color:#0284c7}
 .purple{background:#7c3aed26;color:#7c3aed}
 .pink{background:#db277726;color:#be185d}
-.dogp{background:#b4530926;color:#b45309}
+
 .grey{background:#6b728026;color:#4b5563}
-@media (prefers-color-scheme:dark){.green{color:#16a34a}.blue{background:#38bdf826;color:#38bdf8}.purple{background:#a78bfa26;color:#a78bfa}.pink{background:#f472b626;color:#f472b6}.dogp{background:#fbbf2426;color:#fbbf24}.grey{background:#9ca3af26;color:#9ca3af}}
+@media (prefers-color-scheme:dark){.green{color:#16a34a}.blue{background:#38bdf826;color:#38bdf8}.purple{background:#a78bfa26;color:#a78bfa}.pink{background:#f472b626;color:#f472b6}.grey{background:#9ca3af26;color:#9ca3af}}
 .detail{padding:4px 16px 16px}
 .back{min-height:44px;padding:0;border:0;background:none;color:var(--accent);font-size:16px;font-weight:600;font-family:inherit}
 .detail h2{margin:4px 0 6px;font-size:22px}
@@ -349,9 +351,9 @@ function toItem(f, kind, i) {
   }
   const textOf = re => Object.entries(props).filter(([k]) => re.test(k)).map(([, v]) => v).join(" ");
   const isBottle = /bottle|refill|fill(er|ing)/i.test(textOf(/type|categ|alternative|name/i));      // not the location details or description: a plain fountain "near the bottle refill station" is not one
-  // Dog bowls: only when the City's own facility type says dog (a Dog Fountain), or the NAME clearly says dog/pet fountain or bowl.
+  // Animal-only fountains: only when the City's own facility type says so, or the NAME clearly says so (an animal fountain or bowl).
   // The location notes are not checked: human fountains often just say they are near an off-leash area.
-  // A place that has a drinking fountain AND a dog fountain/bowl stays under drinking water, and a bottle filling station is never a dog bowl.
+  // A place that also has a drinking fountain stays an ordinary drinking-water place, and a bottle filling station is never one of these.
   // accessible features ("Automatic door, Grab bars"): each becomes a pill. A plain Yes/No gives none (the Accessible pill covers it); a long sentence stays as a row.
   const accessParts = v => {
     const t = String(v == null ? "" : v).trim();
@@ -361,11 +363,11 @@ function toItem(f, kind, i) {
   const typeParts = Object.entries(props).filter(([k]) => norm(k) === "type").flatMap(([, v]) => String(v).split(/\s*(?:,|;|&|\/|\band\b)\s*/i)).map(t => t.trim()).filter(Boolean);
   const nameText = textOf(/name/i);
   const HUMAN = /drinking\s*(fountain|water)|water\s*fountain|bubbler/i;
-  const dogSaid = typeParts.some(t => /\b(dog|pet)\b/i.test(t)) || /\b(dog|pet)\s*(fountain|bowl|water\w*|dish)\b/i.test(nameText);
+  const animalSaid = typeParts.some(t => /\b(dog|pet)\b/i.test(t)) || /\b(dog|pet)\s*(fountain|bowl|water\w*|dish)\b/i.test(nameText);
   const humanSaid = HUMAN.test(nameText) || (typeParts.length > 1 && typeParts.some(t => HUMAN.test(t)));      // a plain "Drinking Fountain" type says nothing: it is on nearly every row
-  const isDog = kind === "water" && !isBottle && dogSaid && !humanSaid;
+  const isAnimal = kind === "water" && !isBottle && animalSaid && !humanSaid;
   const item = {
-    id: kind + i, kind, lat, lon, address, dog: isDog,
+    id: kind + i, kind, lat, lon, address, animal: isAnimal,
     fountain: Object.entries(props).some(([k, v]) => norm(k) === "type" && /drinking fountain/i.test(String(v))),
     bottle: isBottle,
     props,
@@ -391,7 +393,7 @@ function toItem(f, kind, i) {
     return {
       accessFeatures: [...new Set(accessEntries.flatMap(([, v]) => accessParts(v) || []))],
       // every different type becomes a pill, except the ones that already have one (bottle filling station, drinking fountain) or just repeat the Washroom heading
-      types: [...new Set(typeParts.filter(t => t && !/^none$/i.test(t) && !/bottle|refill|fill(er|ing)|drinking fountain|water fountain|bubbler|^washroom building$/i.test(t) && !(isDog && /\b(dog|pet)\b/i.test(t))))],
+      types: [...new Set(typeParts.filter(t => t && !/^none$/i.test(t) && !/bottle|refill|fill(er|ing)|drinking fountain|water fountain|bubbler|^washroom building$/i.test(t) && !(isAnimal && /\b(dog|pet)\b/i.test(t))))],
       extras: Object.entries(props).filter(([k, v]) => !used.has(norm(k)) && !norm(k).includes("hour")
           && norm(k) !== "type" && !accessHidden.has(k))      // no Type row (each type is a pill) and no accessibility row (each feature is a pill)
         .map(([k, v]) => [k.replace(/_/g, " ").replace(/\b\w/g, m => m.toUpperCase()), v])
@@ -968,21 +970,22 @@ const walkText = m => { if (m > 5000) return ""; const t = Math.max(1, Math.roun
 const away = f => S.pos ? " · " + fmt(f.d) + " away" + walkText(f.d) : "";     // no distance until your location (or the Search this area dot) is known
 const fmt = m => m < 1000 ? Math.round(m / 10) * 10 + " m" : (m / 1000).toFixed(1) + " km";
 const pill = s => { if (!s || /^\s*\d+\s*$/.test(s)) return ""; const t = s.toLowerCase(); const c = /closed|out of service/.test(t) ? "red" : /open/.test(t) ? "green" : "orange"; return `<span class="pill ${c}"${c === "green" ? '' : ""}>${esc(s)}</span>`; };
-const icon = f => f.kind === "water" ? "💧" : "🚻";
-const kindLabel = f => f.dog ? "Dog bowl" : f.kind === "water" ? "Drinking water" : "Washroom";
+// the white washroom / water-drop symbols, drawn on the coloured circle (so alert amber and dark mode still work)
+const GLYPH = {wc: "data:image/png;base64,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", water: "data:image/png;base64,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"};
+const icon = f => `<img class="glyph" src="${f.kind === "water" ? GLYPH.water : GLYPH.wc}" alt="" width="24" height="24" draggable="false">`;
+const kindLabel = f => f.kind === "water" ? "Drinking water" : "Washroom";
 const kindClass = f => f.kind === "water" ? "water" : "wc";
 const inCategory = f => f.kind === S.filter;
 // The Filter chip: its choices depend on the category, and they are the City's facility types
 const TYPE_OPTS = {
   washroom: ["Accessible Washroom", "All-Gender Washroom", "Universal Washroom"],
-  water: ["Bottle Filling Station", "Dog Fountain", "Drinking Fountain", "Water Tap"]
+  water: ["Bottle Filling Station", "Drinking Fountain", "Water Tap"]
 };
 const ALL_TYPE_OPTS = [...TYPE_OPTS.washroom, ...TYPE_OPTS.water];
 function hasType(f, opt) {
   const types = f._tf || (f._tf = (f.typeList || []).map(fold));
-  if (opt === "Drinking Fountain" && f.dog) return false;      // a dog bowl is not a drinking fountain, whatever its generic type says
+  if (opt === "Drinking Fountain" && f.animal) return false;      // an animal-only fountain is not a drinking fountain, whatever its generic type says
   if (types.includes(fold(opt))) return true;
-  if (opt === "Dog Fountain") return !!f.dog;
   if (opt === "Bottle Filling Station") return !!f.bottle;
   if (opt === "Drinking Fountain") return !!f.fountain;
   if (opt === "Accessible Washroom") return f.kind === "washroom" && !!f.access;
@@ -1028,7 +1031,7 @@ function setPins(quiet) {
   _pinItems = S.items; _pinFlags = S.items.map(pinFlags);
   const data = {type: "FeatureCollection", features: S.items.map((f, i) => {
     const st = openState(f);
-    return {type: "Feature", id: i, geometry: {type: "Point", coordinates: [f.lon, f.lat]}, properties: {i, kind: f.kind, closed: st === false ? 1 : 0, alert: isAlert(f) ? 1 : 0, open: st === true ? 1 : 0, seasonal: seasonClosed(f) ? 1 : 0, bottle: f.bottle ? 1 : 0, dog: f.dog ? 1 : 0, ty: "|" + ALL_TYPE_OPTS.reduce((a, o, i) => hasType(f, o) ? a.concat(i) : a, []).join("|") + "|", access: f.access ? 1 : 0}};
+    return {type: "Feature", id: i, geometry: {type: "Point", coordinates: [f.lon, f.lat]}, properties: {i, kind: f.kind, closed: st === false ? 1 : 0, alert: isAlert(f) ? 1 : 0, open: st === true ? 1 : 0, seasonal: seasonClosed(f) ? 1 : 0, bottle: f.bottle ? 1 : 0, dog: f.animal ? 1 : 0, ty: "|" + ALL_TYPE_OPTS.reduce((a, o, i) => hasType(f, o) ? a.concat(i) : a, []).join("|") + "|", access: f.access ? 1 : 0}};
   })};
   if (!quiet) {                                            // start invisible…
     for (const k of ["circle-opacity", "circle-stroke-opacity"]) { map.setPaintProperty("dots", k + "-transition", {duration: 0}); map.setPaintProperty("dots", k, 0); }
@@ -1105,7 +1108,7 @@ $("listView").addEventListener("click", e => {
 // the "toggle" event of the debug section doesn't bubble, so listen for it on the way down (capture), also once
 $("listView").addEventListener("toggle", e => { if (e.target.id === "dbg" && e.target.open) fillDebug(); }, true);
 // The text a search is matched against, built once per place and kept
-const searchText = f => f._s || (f._s = fold(`${f.name} ${f.address || ""} ${f.details || ""} ${f.kind === "water" ? "drinking water" : "washroom"}${f.access ? " accessible" : ""}${f.bottle ? " bottle refill" : ""}${f.dog ? " dog bowl" : ""}${f.fountain ? " drinking fountain" : ""}`));
+const searchText = f => f._s || (f._s = fold(`${f.name} ${f.address || ""} ${f.details || ""} ${f.kind === "water" ? "drinking water" : "washroom"}${f.access ? " accessible" : ""}${f.bottle ? " bottle refill" : ""}${f.fountain ? " drinking fountain" : ""}`));
 // Build it for every place in the background once the first screen is drawn, a slice at a time while the phone is idle,
 // so the first keystroke has nothing left to build. (Safari without requestIdleCallback falls back to short timed slices.)
 let _warmFor = null;
@@ -1129,10 +1132,10 @@ function render() {
     const f = S.sel;
     dv.innerHTML = `<div class="detail">
       <button class="back" id="back">‹ Back to list</button>
-      <div class="sub">${icon(f)} ${kindLabel(f)}<span id="dAway">${away(f)}</span></div>
+      <div class="sub"><span class="mini ${kindClass(f)}">${icon(f)}</span> ${kindLabel(f)}<span id="dAway">${away(f)}</span></div>
       <h2>${esc(f.name)}</h2>
       ${f.address || f.details || hoursBlock(f) ? `<div class="hdr">${f.address || f.details ? `<div class="loc">${f.address ? `<div class="addr">${esc(f.address)}</div>` : ""}${f.details ? `<div class="where">${esc(f.details)}</div>` : ""}</div>` : ""}${hoursBlock(f)}</div>` : ""}
-      ${openPill(f)} ${pill(f.status)} ${f.bottle ? '<span class="pill blue">Bottle refill</span>' : ""} ${!f.dog && f.fountain ? '<span class="pill pink">Fountain</span>' : ""} ${f.accessFeatures.map(t => `<span class="pill purple">${esc(t)}</span>`).join(" ")} ${f.types.map(t => `<span class="pill grey">${esc(t)}</span>`).join(" ")}
+      ${openPill(f)} ${pill(f.status)} ${f.bottle ? '<span class="pill blue">Bottle refill</span>' : ""} ${!f.animal && f.fountain ? '<span class="pill pink">Fountain</span>' : ""} ${f.accessFeatures.map(t => `<span class="pill purple">${esc(t)}</span>`).join(" ")} ${f.types.map(t => `<span class="pill grey">${esc(t)}</span>`).join(" ")}
       <div class="btns"><a class="btn" href="${directionsUrl(f)}" target="_blank" rel="noopener noreferrer">Directions</a>
       ${f.url && /^https?:/i.test(f.url) ? `<a class="btn alt" href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">Website</a>` : ""}</div>
       <dl>
@@ -1166,7 +1169,7 @@ function render() {
   lv.innerHTML = list.length ? `<div class="count">${total > list.length ? "Showing " + list.length + " of " + plural(total) : plural(total)}</div>` + list.map(([f, d], i) => `
     <button class="row" data-i="${i}">
       <div class="ic ${kindClass(f)}${isAlert(f) ? " alert" : ""}">${icon(f)}</div>
-      <div class="tx"><div class="nm">${esc(f.name)}</div><div class="sub">${esc(f.address || kindLabel(f))}</div>${openPill(f)}${(u => u ? ` <span class="until">${esc(u)}</span>` : "")(untilText(f))} ${pill(f.status)}${f.bottle ? ' <span class="pill blue">Bottle refill</span>' : ""}${!f.dog && f.fountain ? ' <span class="pill pink">Fountain</span>' : ""}${f.access ? ' <span class="pill purple">Accessible</span>' : ""}${updated(f) ? `<div class="sub" style="font-size:12px">Changed ${esc(updated(f))}</div>` : ""}</div>
+      <div class="tx"><div class="nm">${esc(f.name)}</div><div class="sub">${esc(f.address || kindLabel(f))}</div>${openPill(f)}${(u => u ? ` <span class="until">${esc(u)}</span>` : "")(untilText(f))} ${pill(f.status)}${f.bottle ? ' <span class="pill blue">Bottle refill</span>' : ""}${!f.animal && f.fountain ? ' <span class="pill pink">Fountain</span>' : ""}${f.access ? ' <span class="pill purple">Accessible</span>' : ""}${updated(f) ? `<div class="sub" style="font-size:12px">Changed ${esc(updated(f))}</div>` : ""}</div>
       <div class="dist">${S.pos ? fmt(d) : ""}</div></button>`).join("") + (total > list.length ? `<button id="more" class="more" type="button">Load more results<span> · ${total - list.length} left</span></button>` : "") + `<div class="foot">${esc(sourceNote)} Map: OpenFreeMap © OpenMapTiles, data © OpenStreetMap contributors.
       <details id="dbg"><summary>Debug info</summary><div id="dbgbody"></div></details></div>`
     : S.items.length ? `<div class="empty"><b>No results found</b>${S.q ? `<br>Nothing matches “${esc(S.q.trim())}”${S.typ || S.openOnly || S.yearRound ? " with these filters" : ""}.` : S.typ || S.openOnly || S.yearRound ? "<br>Nothing matches these filters." : ""}<br><button id="reset" class="more" type="button">${S.q || S.typ || S.openOnly || S.yearRound ? "Clear search and filters" : "Reload"}</button></div>`
@@ -1232,7 +1235,7 @@ function select(f, fromList) {
 /* ---------- Chips, search, locate ---------- */
 const CHEVRON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
 $("chips").innerHTML = `<div class="dd">
-  <button class="chip dd-btn on" id="catBtn" aria-haspopup="listbox" aria-expanded="false"><span id="catLabel">${FILTERS[0][1]}</span>${CHEVRON}</button>
+  <button class="chip dd-btn" id="catBtn" aria-haspopup="listbox" aria-expanded="false"><span id="catLabel">${FILTERS[0][1]}</span>${CHEVRON}</button>
   <div class="dd-menu" id="catMenu" role="listbox" hidden>${FILTERS.map(([k, l]) => `<button class="dd-opt${k === S.filter ? " sel" : ""}" role="option" data-k="${k}">${l}</button>`).join("")}</div>
 </div>
 <div class="dd">
@@ -1264,7 +1267,6 @@ $("typMenu").onclick = e => { const o = e.target.closest(".dd-opt"); const l = o
 syncTypeMenu();
 function setCategory(k) {
   S.filter = k; S.typ = ""; syncTypeMenu();        // the Filter choices belong to the category
-  $("catBtn").classList.add("on"); $("catBtn").classList.toggle("water", k === "water");      // the chip wears the colour of the chosen category
   $("catMenu").classList.toggle("wtr", k === "water");
   $("catLabel").textContent = FILTERS.find(([x]) => x === k)[1];
   $("catMenu").querySelectorAll(".dd-opt").forEach(x => x.classList.toggle("sel", x.dataset.k === k));
