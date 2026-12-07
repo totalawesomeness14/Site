@@ -261,16 +261,17 @@ else {
   lib.addEventListener("error", () => toast("The map couldn’t load (no connection?). The list still works.", 8000));
 }
 
+const DOT_Z0 = 11, DOT_Z1 = 14, DOT_R_FAR = 6.5;      // the dots grow smoothly from the small size at zoom 11 to full size at zoom 14, to reduce overlap over the city
 // colour/size rules for the dots (data-driven: each dot knows its kind and whether it is closed)
 const dotPaint = () => {
   const c = palette();
   return {
-    "circle-radius": 9,
+    "circle-radius": ["interpolate", ["linear"], ["zoom"], DOT_Z0, DOT_R_FAR, DOT_Z1, 9],
     "circle-color": ["case", ["==", ["get", "closed"], 1], c.closed, ["==", ["get", "alert"], 1], c.alert,
       ["==", ["get", "open"], 1], ["case", ["==", ["get", "kind"], "water"], c.waterOpen, c.wcOpen],      // open places are the brightest in dark mode
       ["==", ["get", "kind"], "water"], c.water, c.wc],
     "circle-opacity": ["case", ["==", ["get", "closed"], 1], c.shut, c.open],
-    "circle-stroke-width": 2, "circle-stroke-color": ["case", ["==", ["get", "closed"], 1], c.stroke, ["==", ["get", "open"], 1], c.strokeOpen, c.stroke],
+    "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], DOT_Z0, 1.5, DOT_Z1, 2], "circle-stroke-color": ["case", ["==", ["get", "closed"], 1], c.stroke, ["==", ["get", "open"], 1], c.strokeOpen, c.stroke],
     "circle-stroke-opacity": ["case", ["==", ["get", "closed"], 1], c.shut, c.open]
   };
 };
@@ -293,7 +294,7 @@ function addDotLayers() {
   // higher sort key = drawn on top: open dots over service-alert dots over unknown ones over closed ones
   map.addLayer({id: "dots", type: "circle", source: "dots", paint: dotPaint(),
     layout: {"circle-sort-key": ["case", ["==", ["get", "closed"], 1], 0, ["==", ["get", "alert"], 1], 2, ["==", ["get", "open"], 1], 3, 1]}});
-  map.addLayer({id: "sel-ring", type: "circle", source: "sel", paint: {"circle-radius": 12, "circle-color": "#f59e0b", "circle-opacity": 0, "circle-stroke-width": 2.5, "circle-stroke-color": "#f59e0b"}});
+  map.addLayer({id: "sel-ring", type: "circle", source: "sel", paint: {"circle-radius": ["interpolate", ["linear"], ["zoom"], DOT_Z0, DOT_R_FAR + 3, DOT_Z1, 12], "circle-color": "#f59e0b", "circle-opacity": 0, "circle-stroke-width": 2.5, "circle-stroke-color": "#f59e0b"}});
   map.addLayer({id: "sel-dot", type: "circle", source: "sel", paint: dotPaint()});     // the selected dot is drawn again on top, so it is never hidden by a neighbour
 }
 // the dot closest to a tap, within a finger-sized area
