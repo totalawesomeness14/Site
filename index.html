@@ -404,6 +404,9 @@ async function loadKind(src) {
       const res = meta.result.resources.filter(r => (r.format || "").toLowerCase() === "geojson");
       const pick = res.find(r => (r.name || "").includes("4326")) || res[0];
       const gj = await (await tfetch(pick.url)).json();
+      let prevN = 0; try { prevN = JSON.parse(localStorage.getItem("wf-" + src.kind)).features.length; } catch (e) {}
+      const n = (gj.features || []).length;
+      if (!plausibleRows(n, prevN)) throw new Error("only " + n + " rows, ignored");
       try { localStorage.setItem("wf-" + src.kind, JSON.stringify(gj)); } catch (e) {}
       return fromGJ(gj);
     } catch (e) { errs.push(slug + ": " + String(e.message || e)); }
@@ -422,6 +425,13 @@ let sourceNote = "";
 // The layer's places barely change, so a saved copy is used without asking the City again for up to 12 hours
 const LAYER_KEY = "wf-layer-v1", LAYER_FRESH_MS = 12 * 3600e3;
 const hashStr = str => { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return String(h); };
+// A broken or cut-short download from the City must not replace good data: it needs a sensible number of rows,
+// and no fewer than 80% of what the saved copy had (rows rarely vanish in bulk).
+const MIN_ROWS = 50, MIN_KEEP = 0.8;
+function plausibleRows(n, prevN) {
+  if (n < MIN_ROWS) return false;
+  return !prevN || n >= prevN * MIN_KEEP;
+}
 function readLayerCache() {
   try { const c = JSON.parse(localStorage.getItem(LAYER_KEY)); if (c && c.t && Array.isArray(c.f) && c.f.length) return c; } catch (e) {}
   return null;
@@ -444,7 +454,8 @@ async function fetchLayerFeatures() {
     if (!page.length || !(gj.exceededTransferLimit || (gj.properties && gj.properties.exceededTransferLimit))) break;
     offset += page.length;
   }
-  if (!feats.length) throw new Error("no features");
+  const prev = readLayerCache();
+  if (!plausibleRows(feats.length, prev && prev.f.length)) throw new Error("only " + feats.length + " rows" + (prev ? " (saved copy has " + prev.f.length + ")" : "") + ", ignored");
   return slimFeatures(feats);
 }
 // A saved copy older than 12 hours is shown straight away and refreshed in the background; the screen only changes if something differs
@@ -521,7 +532,9 @@ async function portalRows(src) {
 }
 
 // Start downloading the status files straight away (in parallel with the map data)
+let lastStatusFetch = Date.now();
 function fetchStatuses() {
+  lastStatusFetch = Date.now();
   return Promise.all(STATUS_SOURCES.map(src => portalRows(src).then(res => ({src, res}), err => ({src, err}))));
 }
 // Where a status row is: its point geometry, else latitude/longitude columns; null when it has neither (or they aren't plain lat/lon)
@@ -966,7 +979,7 @@ function syncTypeMenu() {
   if (!$("typMenu")) return;                                   // the chip bar isn't built yet
   $("typMenu").innerHTML = (TYPE_OPTS[S.filter] || []).map((l, i) => `<button class="dd-opt${l === S.typ ? " sel" : ""}" role="option" data-i="${i}">${esc(l)}</button>`).join("");
   $("typBtn").classList.toggle("on", !!S.typ);
-  $("typBtn").classList.toggle("water", S.filter === "water");
+  $("typBtn").classList.toggle("water", !!S.typ && S.filter === "water");      // only coloured while a filter is chosen (a bare .water class would paint it blue)
   $("typMenu").classList.toggle("wtr", S.filter === "water");
 }
 function setType(l) {                                          // tapping the chosen option again turns the filter off
@@ -1130,7 +1143,7 @@ function render() {
 
 function highlight(f) {
   if (!mapReady) return;
-  map.getSource("sel").setData(f ? {type: "FeatureCollection", features: [{type: "Feature", geometry: {type: "Point", coordinates: [f.lon, f.lat]}, properties: {kind: f.kind, closed: openState(f) === false ? 1 : 0, alert: isAlert(f) ? 1 : 0}}]} : EMPTY);
+  map.getSource("sel").setData(f ? {type: "FeatureCollection", features: [{type: "Feature", geometry: {type: "Point", coordinates: [f.lon, f.lat]}, properties: {kind: f.kind, closed: openState(f) === false ? 1 : 0, alert: isAlert(f) ? 1 : 0, open: openState(f) === true ? 1 : 0}}]} : EMPTY);
 }
 // Fly so the point sits in the middle of the map area that stays visible above the sheet (40 px higher than dead centre)
 function flyAbove(lat, lon, z, sheetPx, seconds) {
@@ -1158,6 +1171,19 @@ function zoomOutToShow(f) {
   const here = map.unproject([W / 2, vy]);
   map.easeTo({center: here, zoom: Math.max(map.getMinZoom(), map.getZoom() + Math.log2(k)), padding: {top: topY, bottom: sheetPx, left: 0, right: 0}, duration: ms(500), essential: true});
 }
+// Tapped on the map: the sheet is about to rise to the middle height, so if the dot sits under it (or under the top bar), slide the map just enough to bring it into the part you will see. The zoom stays as it is.
+function panToShow(f) {
+  if (!map || !isFinite(f.lat) || !isFinite(f.lon)) return;
+  const W = map.getContainer().clientWidth, H = innerHeight, m = 36;
+  const topY = Math.max($("chips").getBoundingClientRect().bottom, 0), sheetTop = H - H * SNAPS[MID];
+  const lo = topY + m, hi = sheetTop - m;
+  if (hi <= lo) return;
+  const p = map.project([f.lon, f.lat]);
+  const outY = p.y < lo || p.y > hi, outX = p.x < m || p.x > W - m;
+  if (!outY && !outX) return;                                   // already in clear view: leave the map alone
+  const target = [outX ? W / 2 : p.x, outY ? (topY + sheetTop) / 2 : p.y];
+  map.panBy([p.x - target[0], p.y - target[1]], {duration: ms(500), essential: true});
+}
 function select(f, fromList) {
   clearTimeout(_lowerTimer);                                       // the sheet is about to go to the middle, not down
   if (document.activeElement === $("search")) { keepSheetUp = true; $("search").blur(); }
@@ -1166,7 +1192,7 @@ function select(f, fromList) {
   sheet.classList.add("rise"); setSnap(MID);                 // quick rise
   setTimeout(() => sheet.classList.remove("rise"), 400);
   highlight(f);
-  if (fromList) zoomOutToShow(f);
+  if (fromList) zoomOutToShow(f); else panToShow(f);
   $("body").scrollTop = 0;
 }
 
@@ -1404,12 +1430,37 @@ function onResume() {
       } catch (e) { /* the map will recover on the next move */ }
     }
     if (!S.sel) render();
+    if (Date.now() - lastStatusFetch > 5 * 60e3) refreshStatuses();       // the Home Screen app can stay suspended for hours: fetch the live statuses again
+    if (Date.now() - lastVersionCheck > 60e3) checkForNewVersion();
   }, 150);
+}
+// pull in newer statuses without rebuilding the page; if the City's feeds can't be reached, keep what is showing
+function refreshStatuses() {
+  fetchStatuses().then(r => {
+    if (!r.some(x => x.res)) return;
+    applyStatuses(r); setPins(true); applyFilter(); renderSoon();
+  }).catch(() => {});
+}
+// The Home Screen app keeps the page it last loaded and may never fetch index.html again. So: fetch it fresh (bypassing the cache),
+// and if it differs from the copy this device last ran, reload to pick it up. Skipped while a place is open or something is typed; it tries again next time.
+const HTML_KEY = "wf-html";
+let lastVersionCheck = 0;
+async function checkForNewVersion() {
+  if (S.sel || ($("search") && $("search").value)) return;
+  lastVersionCheck = Date.now();
+  try {
+    const r = await tfetch(location.href.split("#")[0], {cache: "reload"});
+    if (!r.ok) return;
+    const h = hashStr(await r.text());
+    let prev = null; try { prev = localStorage.getItem(HTML_KEY); localStorage.setItem(HTML_KEY, h); } catch (e) {}
+    if (prev && prev !== h) location.reload();
+  } catch (e) { /* offline: carry on with this copy */ }
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) onResume(); });
 addEventListener("pageshow", e => { if (e.persisted) onResume(); });
 darkQuery.addEventListener("change", () => { syncTheme(); applyTheme(); });     // one listener updates both Safari's bar colour and the map
 load();
+setTimeout(checkForNewVersion, 4000);
 // the location is only used straight away when permission was already given; otherwise nothing is asked until the location button is pressed
 if (navigator.permissions && navigator.permissions.query) {
   navigator.permissions.query({name: "geolocation"}).then(st => { if (st.state === "granted") setTimeout(() => locate(false), 500); }).catch(() => {});
